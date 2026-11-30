@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning].
   go-qrl has in Zond since
   [cyyber/go-qrl@a2b6b70](https://github.com/cyyber/go-qrl/commit/a2b6b70).
   Each costs 100 gas, with no cold access, refund or minimum of gas left. As
-  for `SLOAD` and `SSTORE`, the key is the low 256 bits of the operand and the
+  for `SLOAD` and `SSTORE`, the key is all 512 bits of the operand and the
   value is a whole 64-byte word. `TSTORE` fails in a static call. The state
   test host keeps the transient storage per account, reverts it with a call
   that does not succeed and empties it after every transaction.
@@ -45,11 +45,12 @@ and this project adheres to [Semantic Versioning].
 - `SLOAD`, `SSTORE`, `TLOAD` and `TSTORE` use all 512 bits of the slot operand
   as the key, as go-qrl does since
   [cyyber/go-qrl@8d15acf](https://github.com/cyyber/go-qrl/commit/8d15acf).
-  They used the low 256 bits, so `2^256 + 5` was the slot `5`. Operands that
-  differ above bit 255 now address two slots, each cold on its first access,
-  and the Host gets the whole 64-byte key. The state test host warms the
-  storage keys of an access list as they are, without clearing their upper
-  half.
+  `SLOAD` and `SSTORE` used the low 256 bits, so `2^256 + 5` was the slot `5`.
+  Operands that differ above bit 255 now address two slots, and the Host gets
+  the whole 64-byte key. For `SLOAD` and `SSTORE` each of the two slots is
+  cold on its first access; `TLOAD` and `TSTORE` have no cold access. The
+  state test host warms the storage keys of an access list as they are,
+  without clearing their upper half.
 - `CREATE2` charges 12 gas for each 64-byte word of init code for hashing it,
   the price of `KECCAK512`, where it charged 6. With the 2 gas of
   [EIP-3860](https://eips.ethereum.org/EIPS/eip-3860) a word of init code
