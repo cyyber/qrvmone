@@ -140,7 +140,9 @@ Result create_impl(StackTop stack, int64_t gas_left, ExecutionState& state) noex
     if (init_code_size > 0xC000)
         return {QRVMC_OUT_OF_GAS, gas_left};
 
-    const auto init_code_word_cost = 6 * (Op == OP_CREATE2) + 2;
+    // CREATE2 hashes the init code with Keccak-512 for the address of the new account, at
+    // the cost of KECCAK512 for each word, on top of the 2 gas of EIP-3860.
+    const auto init_code_word_cost = 12 * (Op == OP_CREATE2) + 2;
     const auto init_code_cost = num_words(init_code_size) * init_code_word_cost;
     if ((gas_left -= init_code_cost) < 0)
         return {QRVMC_OUT_OF_GAS, gas_left};

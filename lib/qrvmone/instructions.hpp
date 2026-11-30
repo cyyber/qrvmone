@@ -66,16 +66,11 @@ inline qrvmc::bytes64 store_uint(const uint512& x) noexcept
 }
 
 /// Store the storage key addressed by a 64-byte stack operand.
-/// Storage keys are 32 bytes: SLOAD and SSTORE key storage by the low 256 bits
-/// of the operand, matching go-qrl. The key is still passed to the host as
-/// qrvmc_bytes64, with the upper 32 bytes zeroed, so operands that differ only
-/// above bit 255 address the same slot.
+/// A storage key is the whole operand, as in go-qrl's 512-bit state format: operands that
+/// differ in any bit, also above bit 255, address two slots.
 inline qrvmc::bytes64 store_storage_key(const uint512& x) noexcept
 {
-    auto key = store_uint(x);
-    for (size_t i = 0; i < 32; ++i)
-        key.bytes[i] = 0;
-    return key;
+    return store_uint(x);
 }
 
 using code_iterator = const uint8_t*;
@@ -438,6 +433,29 @@ inline Result keccak256(StackTop stack, int64_t gas_left, ExecutionState& state)
     return {QRVMC_SUCCESS, gas_left};
 }
 
+/// KECCAK512: replaces the offset and the size of a memory range with its Keccak-512 hash,
+/// which fills the 512-bit word. As in go-qrl it costs 12 gas for each 64-byte word hashed,
+/// twice what KECCAK256 does: the rate of Keccak-512 is 72 bytes, the one of Keccak-256 136.
+inline Result keccak512(StackTop stack, int64_t gas_left, ExecutionState& state) noexcept
+{
+    const auto& index = stack.pop();
+    auto& size = stack.top();
+
+    if (!check_memory(gas_left, state.memory, index, size))
+        return {QRVMC_OUT_OF_GAS, gas_left};
+
+    const auto i = static_cast<size_t>(index);
+    const auto s = static_cast<size_t>(size);
+    const auto w = num_words(s);
+    const auto cost = w * 12;
+    if ((gas_left -= cost) < 0)
+        return {QRVMC_OUT_OF_GAS, gas_left};
+
+    auto data = s != 0 ? &state.memory[i] : nullptr;
+    size = intx::be::load<uint512>(ethash::keccak512(data, s));
+    return {QRVMC_SUCCESS, gas_left};
+}
+
 
 inline void address(StackTop stack, ExecutionState& state) noexcept
 {
@@ -788,8 +806,8 @@ Result sload(StackTop stack, int64_t gas_left, ExecutionState& state) noexcept;
 
 Result sstore(StackTop stack, int64_t gas_left, ExecutionState& state) noexcept;
 
-/// TLOAD: loads the transient storage (EIP-1153) value at the low 256 bits of the key on top
-/// of the stack. As in go-qrl, the key is 32 bytes and the value is a whole 64-byte word.
+/// TLOAD: loads the transient storage (EIP-1153) value at the key on top of the stack.
+/// As in go-qrl, the key and the value are whole 64-byte words.
 /// The cost is constant: transient storage has no cold access.
 inline Result tload(StackTop stack, int64_t gas_left, ExecutionState& state) noexcept
 {
@@ -799,7 +817,7 @@ inline Result tload(StackTop stack, int64_t gas_left, ExecutionState& state) noe
     return {QRVMC_SUCCESS, gas_left};
 }
 
-/// TSTORE: stores the value in the transient storage (EIP-1153) at the low 256 bits of the key.
+/// TSTORE: stores the value in the transient storage (EIP-1153) at the key.
 /// Unlike SSTORE it has a constant cost, no refund and no minimum of gas left to have.
 inline Result tstore(StackTop stack, int64_t gas_left, ExecutionState& state) noexcept
 {

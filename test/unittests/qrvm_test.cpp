@@ -527,6 +527,75 @@ TEST_P(qrvm, keccak256_empty)
     EXPECT_EQ(hex({result.output_data, result.output_size}), keccak256_empty);
 }
 
+// The KECCAK512 vectors of go-qrl's conformance corpus (core/vm/conformance/vectors.go at
+// cyyber/go-qrl 1b8d476), so that both runtimes assert the same hashes and gas. Each ends
+// with the MSTORE of the hash at 0 and the RETURN of those 64 bytes.
+
+TEST_P(qrvm, keccak512_empty)
+{
+    execute(100000, bytecode{"600060002160005260406000f3"});
+    EXPECT_GAS_USED(QRVMC_SUCCESS, 81);
+    EXPECT_EQ(hex(output),
+        "0eab42de4c3ceb9235fc91acffe746b29c29a8c366b7c60e4e67c466f36a4304"
+        "c00fa9caf9d87976ba469bcbe06713b435f091ef2769fb160cdab33d3670680e");
+}
+
+TEST_P(qrvm, keccak512_abc)
+{
+    // "abc" is stored right-aligned in the word at 0, so it is at offset 61.
+    execute(100000, bytecode{"626162636000526003603d2160005260406000f3"});
+    EXPECT_GAS_USED(QRVMC_SUCCESS, 102);
+    EXPECT_EQ(hex(output),
+        "18587dc2ea106b9a1563e32b3312421ca164c7f1f07bc922a9c83d77cea3a1e5"
+        "d0c69910739025372dc14ac9642629379540c17e2a65b19d77aa511a9d00bb96");
+}
+
+TEST_P(qrvm, keccak512_crosses_word_boundary)
+{
+    // 65 zero bytes are two words to hash and to have in memory.
+    execute(100000, bytecode{"604160002160005260406000f3"});
+    EXPECT_GAS_USED(QRVMC_SUCCESS, 108);
+    EXPECT_EQ(hex(output),
+        "a9cdba36670d15adea023e47166cfe67fdc1f94e96f99d5ddf35abeb29987ac7"
+        "7c70808f411a4c03f634f088d5eb858a9aae18af407007de69c3d6735e433902");
+}
+
+TEST_P(qrvm, keccak512_fills_the_word)
+{
+    // The upper 256 bits of the hash are on the stack too, unlike after KECCAK256.
+    execute(push(0) + OP_DUP1 + OP_KECCAK512 + push(256) + OP_SHR + ret_top());
+    EXPECT_STATUS(QRVMC_SUCCESS);
+    EXPECT_EQ(hex(output), "0eab42de4c3ceb9235fc91acffe746b29c29a8c366b7c60e4e67c466f36a4304");
+
+    execute(push(0) + OP_DUP1 + OP_KECCAK256 + push(256) + OP_SHR + ret_top());
+    EXPECT_STATUS(QRVMC_SUCCESS);
+    EXPECT_EQ(output, bytes(32, 0));
+}
+
+TEST_P(qrvm, keccak512_word_cost)
+{
+    // 60 gas, 3 for each of the two PUSH1, 3 for a word of memory and 12 for a word hashed.
+    const auto code = keccak512(0, 64);
+    execute(81, code);
+    EXPECT_GAS_USED(QRVMC_SUCCESS, 81);
+    execute(80, code);
+    EXPECT_STATUS(QRVMC_OUT_OF_GAS);
+
+    // A byte more is another word of each.
+    execute(96, keccak512(0, 65));
+    EXPECT_GAS_USED(QRVMC_SUCCESS, 96);
+    execute(95, keccak512(0, 65));
+    EXPECT_STATUS(QRVMC_OUT_OF_GAS);
+}
+
+TEST_P(qrvm, keccak512_out_of_memory_range)
+{
+    execute(100000, push(1) + OP_NOT + push(0) + OP_KECCAK512);
+    EXPECT_STATUS(QRVMC_OUT_OF_GAS);
+    execute(100000, push(1) + push(1) + OP_NOT + OP_KECCAK512);
+    EXPECT_STATUS(QRVMC_OUT_OF_GAS);
+}
+
 TEST_P(qrvm, revert)
 {
     bytecode s;

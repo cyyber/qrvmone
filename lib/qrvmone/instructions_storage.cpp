@@ -64,7 +64,7 @@ constexpr auto sstore_costs = []() noexcept {
 }();
 }  // namespace
 
-/// SLOAD: loads the storage value at the low 256 bits of the key on top of the stack,
+/// SLOAD: loads the storage value at the key on top of the stack, all 512 bits of it,
 /// charging the EIP-2929 cold or warm access cost for that slot.
 Result sload(StackTop stack, int64_t gas_left, ExecutionState& state) noexcept
 {
@@ -86,7 +86,7 @@ Result sload(StackTop stack, int64_t gas_left, ExecutionState& state) noexcept
     return {QRVMC_SUCCESS, gas_left};
 }
 
-/// SSTORE: stores the value at the low 256 bits of the key, with the EIP-2200 and
+/// SSTORE: stores the value at the key, all 512 bits of it, with the EIP-2200 and
 /// EIP-2929 gas and refund rules for the slot's original, current and new values.
 Result sstore(StackTop stack, int64_t gas_left, ExecutionState& state) noexcept
 {

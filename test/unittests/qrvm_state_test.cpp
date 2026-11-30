@@ -198,31 +198,32 @@ TEST_P(qrvm, log_data_cost)
 
 TEST_P(qrvm, blockhash)
 {
+    // A block hash is a Keccak-512 hash, as in go-qrl: it fills the 64 bytes, so the hash of
+    // the Host has a byte in each half and the code returns the whole word.
+    host.block_hash.bytes[13] = 0x37;
     host.block_hash.bytes[45] = 0x13;
 
     host.tx_context.block_number = 0;
-    const auto code = push(0) + OP_BLOCKHASH + ret_top();
+    const auto code = push(0) + OP_BLOCKHASH + mstore(0) + ret(0, 64);
     execute(code);
     EXPECT_EQ(result.status_code, QRVMC_SUCCESS);
     EXPECT_EQ(gas_used, 38);
-    ASSERT_EQ(result.output_size, 32);
-    EXPECT_EQ(result.output_data[13], 0);
+    EXPECT_EQ(bytes_view(result.output_data, result.output_size), bytes(64, 0));
     EXPECT_EQ(host.recorded_blockhashes.size(), 0);
 
     host.tx_context.block_number = 257;
     execute(code);
     EXPECT_EQ(result.status_code, QRVMC_SUCCESS);
     EXPECT_EQ(gas_used, 38);
-    ASSERT_EQ(result.output_size, 32);
-    EXPECT_EQ(result.output_data[13], 0);
+    EXPECT_EQ(bytes_view(result.output_data, result.output_size), bytes(64, 0));
     EXPECT_EQ(host.recorded_blockhashes.size(), 0);
 
     host.tx_context.block_number = 256;
     execute(code);
     EXPECT_EQ(result.status_code, QRVMC_SUCCESS);
     EXPECT_EQ(gas_used, 38);
-    ASSERT_EQ(result.output_size, 32);
-    EXPECT_EQ(result.output_data[13], 0x13);
+    EXPECT_EQ(bytes_view(result.output_data, result.output_size),
+        bytes_view(host.block_hash.bytes, sizeof(host.block_hash.bytes)));
     ASSERT_EQ(host.recorded_blockhashes.size(), 1);
     EXPECT_EQ(host.recorded_blockhashes.back(), 0);
 }

@@ -10,6 +10,7 @@
 #include <array>
 #include <cassert>
 #include <optional>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -88,6 +89,11 @@ struct BlockInfo
     bytes64 prev_randao;
     uint64_t base_fee = 0;
     std::vector<Withdrawal> withdrawals;
+
+    /// The hashes of earlier blocks, by block number, which BLOCKHASH pushes: the
+    /// "blockHashes" of a t8n environment. A block hash is the Keccak-512 hash of a block
+    /// header, as in go-qrl, and fills the 64 bytes.
+    std::unordered_map<int64_t, bytes64> known_block_hashes;
 };
 
 using AccessList = std::vector<std::pair<address, std::vector<bytes64>>>;
