@@ -47,10 +47,12 @@ and this project adheres to [Semantic Versioning].
   [cyyber/go-qrl@8d15acf](https://github.com/cyyber/go-qrl/commit/8d15acf).
   `SLOAD` and `SSTORE` used the low 256 bits, so `2^256 + 5` was the slot `5`.
   Operands that differ above bit 255 now address two slots, and the Host gets
-  the whole 64-byte key. For `SLOAD` and `SSTORE` each of the two slots is
-  cold on its first access; `TLOAD` and `TSTORE` have no cold access. The
-  state test host warms the storage keys of an access list as they are,
-  without clearing their upper half.
+  the whole 64-byte key. For `SLOAD` and `SSTORE` each of the two slots has
+  its own access status: the first access to a slot is cold unless the access
+  list of the transaction has warmed it, whether or not the other slot is
+  warm. `TLOAD` and `TSTORE` have no cold access. The state test host warms
+  the storage keys of an access list as they are, without clearing their
+  upper half.
 - `CREATE2` charges 12 gas for each 64-byte word of init code for hashing it,
   the price of `KECCAK512`, where it charged 6. With the 2 gas of
   [EIP-3860](https://eips.ethereum.org/EIPS/eip-3860) a word of init code
