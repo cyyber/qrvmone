@@ -213,11 +213,18 @@ TEST_P(qrvm, sstore_below_stipend)
     EXPECT_EQ(result.status_code, QRVMC_SUCCESS);
 }
 
-// Storage keys are 32 bytes: SLOAD and SSTORE key storage by the low 256 bits
-// of the 64-byte operand, matching go-qrl (core/vm/conformance/vectors.go).
-// Operands that differ only above bit 255 address the same slot, and the
-// aliased access is warm. The bytecode below is identical to the go-qrl
-// conformance vectors so both runtimes assert the same result and gas.
+// A storage key is the whole 64-byte operand of SLOAD and SSTORE, matching go-qrl's
+// 512-bit state format (core/vm/conformance/vectors.go at cyyber/go-qrl 1b8d476).
+// Operands that differ above bit 255 address two slots, each cold on its first access.
+// The bytecode below is identical to the go-qrl conformance vectors so both runtimes
+// assert the same result and gas.
+
+namespace
+{
+/// The key 2**256 + 5 as the host sees it.
+constexpr auto key_2_256_plus_5 =
+    0x010000000000000000000000000000000000000000000000000000000000000005_bytes64;
+}  // namespace
 
 TEST_P(qrvm, storage_key_below_2_256_round_trip)
 {
@@ -228,8 +235,7 @@ TEST_P(qrvm, storage_key_below_2_256_round_trip)
     EXPECT_EQ(result.output_data[63], 0x2a);
     const auto& storage = host.accounts[msg.recipient].storage;
     ASSERT_EQ(storage.size(), 1);
-    for (size_t i = 0; i < 32; ++i)
-        EXPECT_EQ(storage.begin()->first.bytes[i], 0);
+    EXPECT_EQ(storage.begin()->first, 0x05_bytes64);
 }
 
 TEST_P(qrvm, storage_key_above_2_256_round_trip)
@@ -241,45 +247,43 @@ TEST_P(qrvm, storage_key_above_2_256_round_trip)
     EXPECT_EQ(result.output_data[63], 0x2a);
     const auto& storage = host.accounts[msg.recipient].storage;
     ASSERT_EQ(storage.size(), 1);
-    for (size_t i = 0; i < 32; ++i)
-        EXPECT_EQ(storage.begin()->first.bytes[i], 0);
+    EXPECT_EQ(storage.begin()->first, key_2_256_plus_5);
 }
 
-TEST_P(qrvm, storage_key_aliases_low_256_bits_on_load)
+TEST_P(qrvm, storage_key_above_2_256_is_not_the_low_key_on_load)
 {
+    // SSTORE at 2**256 + 5, SLOAD at 5: the load finds nothing and is a cold access.
     rev = QRVMC_ZOND;
     execute(100000, bytecode{"602a800100000000000000000000000000000000000000000000000000000000000000055560055460005260406000f3"});
-    EXPECT_GAS_USED(QRVMC_SUCCESS, 22224);
-    ASSERT_EQ(result.output_size, 64);
-    EXPECT_EQ(result.output_data[63], 0x2a);
+    EXPECT_GAS_USED(QRVMC_SUCCESS, 24224);
+    EXPECT_EQ(output, bytes(64, 0));
     const auto& storage = host.accounts[msg.recipient].storage;
-    ASSERT_EQ(storage.size(), 1);
-    for (size_t i = 0; i < 32; ++i)
-        EXPECT_EQ(storage.begin()->first.bytes[i], 0);
+    EXPECT_EQ(storage.at(key_2_256_plus_5).current, 0x2a_bytes64);
+    EXPECT_EQ(storage.at(0x05_bytes64).current, 0x00_bytes64);
 }
 
-TEST_P(qrvm, storage_key_aliases_low_256_bits_on_store)
+TEST_P(qrvm, storage_key_above_2_256_is_not_the_low_key_on_store)
 {
+    // SSTORE at 5, SLOAD at 2**256 + 5.
     rev = QRVMC_ZOND;
     execute(100000, bytecode{"602a600555800100000000000000000000000000000000000000000000000000000000000000055460005260406000f3"});
-    EXPECT_GAS_USED(QRVMC_SUCCESS, 22224);
-    ASSERT_EQ(result.output_size, 64);
-    EXPECT_EQ(result.output_data[63], 0x2a);
+    EXPECT_GAS_USED(QRVMC_SUCCESS, 24224);
+    EXPECT_EQ(output, bytes(64, 0));
     const auto& storage = host.accounts[msg.recipient].storage;
-    ASSERT_EQ(storage.size(), 1);
-    for (size_t i = 0; i < 32; ++i)
-        EXPECT_EQ(storage.begin()->first.bytes[i], 0);
+    EXPECT_EQ(storage.at(0x05_bytes64).current, 0x2a_bytes64);
+    EXPECT_EQ(storage.at(key_2_256_plus_5).current, 0x00_bytes64);
 }
 
-TEST_P(qrvm, storage_key_top_bit_aliases_slot_zero)
+TEST_P(qrvm, storage_key_top_bit_is_not_slot_zero)
 {
+    // SSTORE at 2**511, SLOAD at 0.
     rev = QRVMC_ZOND;
     execute(100000, bytecode{"602a60016101ff1b5560005460005260406000f3"});
-    EXPECT_GAS_USED(QRVMC_SUCCESS, 22230);
-    ASSERT_EQ(result.output_size, 64);
-    EXPECT_EQ(result.output_data[63], 0x2a);
+    EXPECT_GAS_USED(QRVMC_SUCCESS, 24230);
+    EXPECT_EQ(output, bytes(64, 0));
     const auto& storage = host.accounts[msg.recipient].storage;
-    ASSERT_EQ(storage.size(), 1);
-    for (size_t i = 0; i < 32; ++i)
-        EXPECT_EQ(storage.begin()->first.bytes[i], 0);
+    auto top_bit = 0x00_bytes64;
+    top_bit.bytes[0] = 0x80;
+    EXPECT_EQ(storage.at(top_bit).current, 0x2a_bytes64);
+    EXPECT_EQ(storage.at(0x00_bytes64).current, 0x00_bytes64);
 }

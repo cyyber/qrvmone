@@ -66,22 +66,22 @@ TEST(state_new_account_address, create_go_qrl_vectors)
 }
 
 // Expected addresses computed with go-qrl crypto.CreateAddress2 (cyyber/go-qrl
-// d4f0d2e): Keccak-512 over the "QRL-ADDR-v1" domain and
-// 0xff || sender || salt (64 bytes) || keccak256(init_code) (32 bytes).
+// 1b8d476): Keccak-512 over the "QRL-ADDR-v1" domain and
+// 0xff || sender || salt (64 bytes) || Keccak-512(init_code) (64 bytes).
 TEST(state_new_account_address, create2)
 {
     for (const auto n : nonces)  // Nonce doesn't affect CREATE2.
     {
         EXPECT_EQ(addr(senders[0], n, salts[0], init_codes[0]),
-            "Q129e945d73c2abba8dc13b37c613c63c128e80ea7940b8a0479390faf8772f0c7cdd53065842db816b5e7609f45a56ff4d2971e75ed1e835619d09452a66832c"_address);
+            "Q363a565ec52ae6a64188fa6f0988de8cd33d1e0fa8821c5ad6982533d6cd9a02a47a96bbfeb56bd7b71cc2c18b0fddf16df1afa73118e8020f92940ffcb0ade1"_address);
 
         EXPECT_EQ(addr(senders[2], n, salts[0], init_codes[1]),
-            "Q0c860652fdaabeb42084b8bd9def6f4dbb5c7740e3657f187005c8175e883f85958bd27091188181a5d074254dda957e41101ab05cc977d8d9622d3eb70df0d8"_address);
+            "Q218428433077ed1475acad7a93869163fa43fee40f930039148201386af28e577dfbc1f9c115ca8187658467b239a1731ec99deb3b352c107d016d33a1eeeeda"_address);
 
         EXPECT_EQ(addr(senders[1], n, salts[1], init_codes[0]),
-            "Qc33706436b546cbafad3470aa2d924ea6a319744854a4c493e43964a6002bc953724d5d8671d662f6f1efca46b40552d55fe1237318be9943e19da96952b754c"_address);
+            "Q42d82eceaad1320cdd532d161892c9663bc6b3a773c998ebc2ea7e20feaa74320df21051b546d7009b72fbb4d43b65efc16acf68e8c1ff0627067ced4f422675"_address);
 
         EXPECT_EQ(addr(senders[2], n, salts[1], init_codes[1]),
-            "Q7ee038a391652739674a824528794b848eeef5544f6035d10003e0b61d1cfd5596a73591d238fa9e806df1de24069517d8e4ecf5a2e9f1b4b44798c6eaa7adc2"_address);
+            "Qca2ce3da43d99a622c6d5dd8c3860360d275a95cf4d4664464605f63f20f98343389ca6107bb73d6aa583262a570932d0b9c7a0904aef99f1fa363b7c00e53d0"_address);
     }
 }

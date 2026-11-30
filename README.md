@@ -20,10 +20,12 @@ differences:
 
 - The machine word is 512 bits and addresses are 64 bytes (`qrvmc_bytes64` and
   `qrvmc_address` in QRVMC). `MLOAD` and `MSTORE` move 64-byte words.
-- Storage values are 64 bytes. Storage keys are the low 256 bits of the slot
-  operand, and hashes (`KECCAK256`, code hashes, trie keys) are 32 bytes, held
-  in the low half of a 64-byte word. This matches go-qrl, which keys its state
-  by 32-byte hashes.
+- Storage keys and values are 64 bytes: `SLOAD`, `SSTORE`, `TLOAD` and `TSTORE`
+  use all 512 bits of the slot operand. This is go-qrl's 512-bit state format.
+- `KECCAK512` (`0x21`) pushes the Keccak-512 hash of a memory range, which
+  fills the word. `EXTCODEHASH` and `BLOCKHASH` push 64-byte Keccak-512 hashes
+  too, as the Host reports them. `KECCAK256` (`0x20`) still pushes a 32-byte
+  hash in the low half of the word.
 - The opcode space makes room for `PUSH33` to `PUSH64`: `PUSH0` to `PUSH64` are
   `0x5f` to `0x9f`, `DUP1` to `DUP16` start at `0xa0`, `SWAP1` to `SWAP16` at
   `0xb0` and `LOG0` to `LOG4` at `0xc0`. There is no `SELFDESTRUCT`.
@@ -164,10 +166,17 @@ All tools are built with `QRVMONE_TESTING=ON`.
 | `qrvmone-bench` | Benchmarks: `qrvmone-bench test/qrvm-benchmarks/benchmarks`. |
 | `qrvmone-conformance` | Runner for go-qrl's VM conformance corpus; see below. |
 
-State test and t8n fixtures use go-qrl's conventions: `Q` followed by exactly
-128 hex characters for addresses, 32-byte storage keys and 64-byte storage
-values. go-qrl's `qrvm statetest` loads the integration fixture in
-`test/integration/statetest` unchanged and passes it.
+State test and t8n fixtures use the conventions go-qrl had before its 512-bit
+state format: `Q` followed by exactly 128 hex characters for addresses, 32-byte
+storage keys and 64-byte storage values. The two tools do not follow that format
+yet. They read storage keys of at most 32 bytes and compute state, transaction
+and receipt roots over tries with 32-byte Keccak-256 paths and node hashes,
+where go-qrl now has 64-byte keys and Keccak-512 tries, so their roots differ
+from go-qrl's. What a contract can observe does follow it: the storage keys of
+the VM, the code hash, the address `CREATE2` derives and the block hashes. The
+`blockHashes` of an environment are 64-byte Keccak-512 hashes, and `BLOCKHASH`
+of a block that has none there pushes the Keccak-512 hash of its number in
+decimal, as in go-qrl's state tests.
 
 ### Conformance with go-qrl
 

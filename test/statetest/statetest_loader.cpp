@@ -107,9 +107,9 @@ hash256 from_json<hash256>(const json::json& j)
 
 /// Parses an allocation storage key as go-qrl's storageJSON (core/genesis.go) does: an
 /// optional lowercase 0x prefix and at most 64 hex characters, an even number of them,
-/// left-padded into 32 bytes. The key is returned in the low half of a 64-byte word, the
-/// identity SLOAD, SSTORE and the state trie use, so no allocation can hold a slot the VM
-/// cannot address.
+/// left-padded into 32 bytes. The key is returned in the low half of a 64-byte word. That is
+/// the form go-qrl had before its 512-bit state format, which takes up to 128 hex characters:
+/// a fixture cannot allocate a slot at or above 2**256 here, though the VM addresses those.
 static bytes64 storage_key_from_json(const json::json& j)
 {
     const auto s = j.get<std::string>();
@@ -141,6 +141,24 @@ static bytes64 access_list_storage_key_from_json(const json::json& j)
     if (!key.has_value())
         throw std::invalid_argument("invalid hex in access list storage key: " + s);
     return *key;
+}
+
+/// Parses a block hash as go-qrl's common.Hash512 does: 0x or 0X followed by exactly 128 hex
+/// characters. A block hash is a 64-byte Keccak-512 hash, so a shorter one is an error and is
+/// not left-padded: that would be the 32-byte hash go-qrl had before, which it rejects now.
+static bytes64 block_hash_from_json(const json::json& j)
+{
+    auto s = j.get<std::string>();
+    constexpr auto hex_length = 2 * sizeof(bytes64{}.bytes);
+    if (s.size() != 2 + hex_length || !(s.starts_with("0x") || s.starts_with("0X")))
+        throw std::invalid_argument(
+            "block hash must be 0x followed by " + std::to_string(hex_length) +
+            " hex characters: " + s);
+    s[1] = 'x';
+    const auto hash = qrvmc::from_hex<bytes64>(s);
+    if (!hash.has_value())
+        throw std::invalid_argument("invalid hex in block hash: " + s);
+    return *hash;
 }
 
 /// Parses a decimal or 0x hex string into a uint256; the exec-spec-tests "0x:bigint" marker
@@ -210,7 +228,8 @@ inline uint64_t calculate_current_base_fee_eip1559(
 }
 
 /// Parses the block environment ("env"): number, timestamp, gas limit, coinbase, prevrandao,
-/// base fee (given, or derived from the parent block) and withdrawals.
+/// base fee (given, or derived from the parent block), withdrawals and the hashes of earlier
+/// blocks ("blockHashes", as in the environment of go-qrl's t8n).
 template <>
 state::BlockInfo from_json<state::BlockInfo>(const json::json& j)
 {
@@ -238,10 +257,19 @@ state::BlockInfo from_json<state::BlockInfo>(const json::json& j)
         }
     }
 
+    // go-qrl's t8n reads "blockHashes" as a map from a block number, decimal or 0x hex, to its
+    // hash.
+    std::unordered_map<int64_t, bytes64> block_hashes;
+    if (const auto block_hashes_it = j.find("blockHashes"); block_hashes_it != j.end())
+    {
+        for (const auto& [j_number, j_hash] : block_hashes_it->items())
+            block_hashes[from_json<int64_t>(j_number)] = block_hash_from_json(j_hash);
+    }
+
     return {from_json<int64_t>(j.at("currentNumber")), from_json<int64_t>(j.at("currentTimestamp")),
         from_json<int64_t>(j.at("currentGasLimit")),
         from_json<qrvmc::address>(j.at("currentCoinbase")), random, base_fee,
-        std::move(withdrawals)};
+        std::move(withdrawals), std::move(block_hashes)};
 }
 
 /// Parses a state allocation: accounts keyed by address, each with nonce, balance, code

@@ -155,13 +155,7 @@ std::variant<TransactionReceipt, std::error_code> transition(
         host.access_account(a);  // TODO: Return account ref.
         auto& storage = state.get(a).storage;
         for (const auto& key : storage_keys)
-        {
-            // Storage is keyed by the low 256 bits of the key (see store_storage_key()),
-            // so warm the slot the VM will address rather than the raw 64-byte key.
-            auto slot = key;
-            std::fill_n(slot.bytes, 32, uint8_t{0});
-            storage[slot].access_status = QRVMC_ACCESS_WARM;
-        }
+            storage[key].access_status = QRVMC_ACCESS_WARM;
     }
     // EIP-3651: Warm COINBASE.
     // This may create an empty coinbase account. The account cannot be created unconditionally

@@ -61,6 +61,7 @@ constexpr inline GasCostTable gas_costs = []() noexcept {
     table[QRVMC_ZOND][OP_NOT] = 3;
     table[QRVMC_ZOND][OP_BYTE] = 3;
     table[QRVMC_ZOND][OP_KECCAK256] = 30;
+    table[QRVMC_ZOND][OP_KECCAK512] = 60;
     table[QRVMC_ZOND][OP_ADDRESS] = 2;
     table[QRVMC_ZOND][OP_BALANCE] = warm_storage_read_cost;
     table[QRVMC_ZOND][OP_ORIGIN] = 2;
@@ -204,6 +205,7 @@ constexpr inline std::array<Traits, 256> traits = []() noexcept {
     table[OP_CLZ] = {"CLZ", 0, false, 1, 0, QRVMC_ZOND};
 
     table[OP_KECCAK256] = {"KECCAK256", 0, false, 2, -1, QRVMC_ZOND};
+    table[OP_KECCAK512] = {"KECCAK512", 0, false, 2, -1, QRVMC_ZOND};
 
     table[OP_ADDRESS] = {"ADDRESS", 0, false, 0, 1, QRVMC_ZOND};
     table[OP_BALANCE] = {"BALANCE", 0, false, 1, 0, QRVMC_ZOND};

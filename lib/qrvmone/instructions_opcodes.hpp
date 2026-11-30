@@ -43,6 +43,7 @@ enum Opcode : uint8_t
     OP_CLZ = 0x1e,
 
     OP_KECCAK256 = 0x20,
+    OP_KECCAK512 = 0x21,
 
     OP_ADDRESS = 0x30,
     OP_BALANCE = 0x31,

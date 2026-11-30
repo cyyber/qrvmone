@@ -98,6 +98,14 @@ TEST_P(qrvm, keccak256_memory_cost)
     EXPECT_EQ(result.status_code, QRVMC_OUT_OF_GAS);
 }
 
+TEST_P(qrvm, keccak512_memory_cost)
+{
+    execute(81, keccak512(0, 1));
+    EXPECT_EQ(result.status_code, QRVMC_SUCCESS);
+    execute(80, keccak512(0, 1));
+    EXPECT_EQ(result.status_code, QRVMC_OUT_OF_GAS);
+}
+
 TEST_P(qrvm, calldatacopy_memory_cost)
 {
     const auto code = calldatacopy(0, 0, 1);
@@ -116,6 +124,7 @@ struct memory_access_opcode
 
 memory_access_opcode memory_access_opcodes[] = {
     {OP_KECCAK256, 0, 1},
+    {OP_KECCAK512, 0, 1},
     {OP_CALLDATACOPY, 0, 2},
     {OP_CODECOPY, 0, 2},
     {OP_MLOAD, 0, -1},

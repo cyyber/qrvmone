@@ -13,7 +13,7 @@ using qrvmone::test::qrvm;
 namespace
 {
 // The pieces of go-qrl's conformance vectors (core/vm/conformance/vectors.go at
-// cyyber/go-qrl ee7ada2), so that both runtimes assert the same results and gas.
+// cyyber/go-qrl 1b8d476), so that both runtimes assert the same results and gas.
 
 /// MSTORE of the top of the stack at 0 and RETURN of those 64 bytes: 15 gas.
 const std::string store_and_return_64 = "60005260406000f3";
@@ -24,7 +24,7 @@ const std::string push_42 = "602a";
 /// PUSH1 5: the key.
 const std::string push_key = "6005";
 
-/// PUSH33 2**256 + 5: the same key with a bit set above its low 256 bits.
+/// PUSH33 2**256 + 5: another key, which has the low 256 bits of the first.
 const std::string push_key_above_2_256 = "8001" + std::string(62, '0') + "05";
 
 /// PUSH64 of the bytes 0x00 to 0x3f.
@@ -58,23 +58,28 @@ TEST_P(qrvm, tload_unset_key)
     EXPECT_TRUE(host.accounts[msg.recipient].transient_storage.empty());
 }
 
-TEST_P(qrvm, transient_storage_key_aliases_low_256_bits)
+TEST_P(qrvm, transient_storage_key_is_the_whole_word)
 {
-    // Operands that differ only above bit 255 address the same slot, as for SLOAD and SSTORE.
+    // Operands that differ above bit 255 address two slots, as for SLOAD and SSTORE.
+    constexpr auto key_2_256_plus_5 =
+        0x010000000000000000000000000000000000000000000000000000000000000005_bytes64;
+
     execute(100000,
         bytecode{push_42 + push_key_above_2_256 + "5d" + push_key + "5c" + store_and_return_64});
     EXPECT_GAS_USED(QRVMC_SUCCESS, 224);
-    EXPECT_EQ(output, bytes(63, 0) + bytes{0x2a});
+    EXPECT_EQ(output, bytes(64, 0));
 
     const auto& transient_storage = host.accounts[msg.recipient].transient_storage;
     ASSERT_EQ(transient_storage.size(), 1);
-    EXPECT_EQ(transient_storage.begin()->first, key_5);
+    EXPECT_EQ(transient_storage.at(key_2_256_plus_5), 0x2a_bytes64);
 
+    host.accounts[msg.recipient].transient_storage.clear();
     execute(100000,
         bytecode{push_42 + push_key + "5d" + push_key_above_2_256 + "5c" + store_and_return_64});
     EXPECT_GAS_USED(QRVMC_SUCCESS, 224);
-    EXPECT_EQ(output, bytes(63, 0) + bytes{0x2a});
-    EXPECT_EQ(transient_storage.size(), 1);
+    EXPECT_EQ(output, bytes(64, 0));
+    ASSERT_EQ(transient_storage.size(), 1);
+    EXPECT_EQ(transient_storage.at(key_5), 0x2a_bytes64);
 }
 
 TEST_P(qrvm, tstore_leaves_storage_untouched)

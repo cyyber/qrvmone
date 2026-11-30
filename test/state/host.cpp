@@ -5,6 +5,7 @@
 #include "host.hpp"
 #include "precompiles.hpp"
 #include "rlp.hpp"
+#include <string>
 
 namespace qrvmone::state
 {
@@ -97,9 +98,10 @@ size_t Host::get_code_size(const address& addr) const noexcept
 
 bytes64 Host::get_code_hash(const address& addr) const noexcept
 {
-    // TODO: Cache code hash. It will be needed also to compute the MPT hash.
+    // The code hash EXTCODEHASH pushes is a Keccak-512 hash, as in go-qrl.
+    // TODO: Cache code hash.
     const auto* const acc = m_state.find(addr);
-    return (acc != nullptr && !acc->is_empty()) ? keccak256(acc->code) : bytes64{};
+    return (acc != nullptr && !acc->is_empty()) ? keccak512(acc->code) : bytes64{};
 }
 
 size_t Host::copy_code(const address& addr, size_t code_offset, uint8_t* buffer_data,
@@ -115,7 +117,7 @@ size_t Host::copy_code(const address& addr, size_t code_offset, uint8_t* buffer_
 
 /// Derives the address of a new account as go-qrl does (ADR-004, 64-byte addresses):
 /// Keccak-512("QRL-ADDR-v1" || data), keeping the full 64-byte digest. For CREATE, data is
-/// rlp(sender, nonce); for CREATE2, data is 0xff || sender || salt || the 32-byte keccak256
+/// rlp(sender, nonce); for CREATE2, data is 0xff || sender || salt || the 64-byte Keccak-512
 /// digest of the init code. The host mirrors go-qrl's crypto.CreateAddress and
 /// CreateAddress2 so state tests derive the same addresses.
 address compute_new_account_address(const address& sender, uint64_t sender_nonce,
@@ -133,11 +135,9 @@ address compute_new_account_address(const address& sender, uint64_t sender_nonce
     else  // CREATE2
     {
         // go-qrl (core/vm/qrvm.go, crypto.CreateAddress2) hashes
-        // 0xff || sender (64 bytes) || salt (64 bytes) || keccak256(init_code) (32 bytes).
-        // keccak256() returns the digest in the low 32 bytes of a 64-byte container,
-        // so embed only that half.
-        const auto init_code_hash = keccak256(init_code);
-        const bytes_view init_code_digest{init_code_hash.bytes + 32, 32};
+        // 0xff || sender (64 bytes) || salt (64 bytes) || Keccak-512(init_code) (64 bytes).
+        const auto init_code_hash = keccak512(init_code);
+        const bytes_view init_code_digest{init_code_hash.bytes, sizeof(init_code_hash.bytes)};
         data.reserve(1 + sizeof(sender) + sizeof(*salt) + init_code_digest.size());
         data.push_back(uint8_t{0xff});
         data.insert(data.end(), sender.bytes, sender.bytes + sizeof(sender));
@@ -325,10 +325,15 @@ qrvmc_tx_context Host::get_tx_context() const noexcept
 
 bytes64 Host::get_block_hash(int64_t block_number) const noexcept
 {
-    (void)block_number;
-    // TODO: This is not properly implemented, but only single state test requires BLOCKHASH
-    //       and is fine with any value.
-    return {};
+    if (const auto it = m_block.known_block_hashes.find(block_number);
+        it != m_block.known_block_hashes.end())
+        return it->second;
+
+    // A block the environment has no hash of gets the made-up one of go-qrl's state tests
+    // (vmTestBlockHash in tests/state_test_util.go): the Keccak-512 hash of the block number
+    // written in decimal. The VM only asks for one of the 256 blocks before the current one.
+    const auto number = std::to_string(block_number);
+    return keccak512({reinterpret_cast<const uint8_t*>(number.data()), number.size()});
 }
 
 void Host::emit_log(const address& addr, const uint8_t* data, size_t data_size,

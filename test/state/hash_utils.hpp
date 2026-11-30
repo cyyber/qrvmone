@@ -37,6 +37,18 @@ inline hash256 keccak256(bytes_view data) noexcept
     return h;
 }
 
+/// Computes the Keccak-512 hash of the input bytes (wrapper of ethash::keccak512).
+/// It fills the 64 bytes: this is the hash of go-qrl's 512-bit state format, which the
+/// code hash of an account and the init code digest of CREATE2 are.
+inline bytes64 keccak512(bytes_view data) noexcept
+{
+    const auto eh = ethash::keccak512(data.data(), data.size());
+    bytes64 h{};
+    static_assert(sizeof(eh.bytes) == sizeof(h.bytes), "ethash::hash512 is always 64 bytes");
+    std::memcpy(h.bytes, eh.bytes, sizeof(eh.bytes));
+    return h;
+}
+
 /// Pack an intx::uint256 into the 64-byte qrvmc wire representation.
 /// The integer's big-endian bytes land in the low 32 bytes
 /// (bytes[32:64]); the upper 32 bytes are zero. Matches the

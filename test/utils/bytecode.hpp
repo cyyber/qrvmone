@@ -260,6 +260,11 @@ inline bytecode keccak256(bytecode index, bytecode size)
     return size + index + OP_KECCAK256;
 }
 
+inline bytecode keccak512(bytecode index, bytecode size)
+{
+    return size + index + OP_KECCAK512;
+}
+
 inline bytecode calldataload(bytecode index)
 {
     return index + OP_CALLDATALOAD;

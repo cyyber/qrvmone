@@ -33,9 +33,44 @@ and this project adheres to [Semantic Versioning].
   It replaces the top stack item with the number of its leading zero bits,
   for 5 gas. The count is over the 512-bit word, so it is 512 for zero and,
   for a value below 2^256, 256 more than the count of the EIP.
+- The `KECCAK512` (`0x21`) instruction of go-qrl's 512-bit state format, which
+  go-qrl has in Zond since
+  [cyyber/go-qrl@8d15acf](https://github.com/cyyber/go-qrl/commit/8d15acf).
+  It takes the offset and the size of a memory range, as `KECCAK256` does, and
+  pushes its Keccak-512 hash, which fills the 512-bit word. It costs 60 gas,
+  12 gas for each 64-byte word hashed and the expansion of memory.
 
 ### Changed
 
+- `SLOAD`, `SSTORE`, `TLOAD` and `TSTORE` use all 512 bits of the slot operand
+  as the key, as go-qrl does since
+  [cyyber/go-qrl@8d15acf](https://github.com/cyyber/go-qrl/commit/8d15acf).
+  They used the low 256 bits, so `2^256 + 5` was the slot `5`. Operands that
+  differ above bit 255 now address two slots, each cold on its first access,
+  and the Host gets the whole 64-byte key. The state test host warms the
+  storage keys of an access list as they are, without clearing their upper
+  half.
+- `CREATE2` charges 12 gas for each 64-byte word of init code for hashing it,
+  the price of `KECCAK512`, where it charged 6. With the 2 gas of
+  [EIP-3860](https://eips.ethereum.org/EIPS/eip-3860) a word of init code
+  costs 14 gas, as in go-qrl's `gasCreate2Eip3860`.
+- The state test host reports the Keccak-512 hash of an account's code to
+  `EXTCODEHASH`, a 64-byte value, and derives the address of a `CREATE2` from
+  the 64-byte Keccak-512 hash of the init code, as go-qrl's
+  `crypto.CreateAddress2` does. Both were Keccak-256 hashes. The state,
+  transaction and receipt roots of `qrvmone-statetest` and `qrvmone-t8n` are
+  not in go-qrl's 512-bit state format yet: the tries still have 32-byte
+  Keccak-256 paths and node hashes, and the fixtures 32-byte storage keys.
+- A block hash is the Keccak-512 hash of the block header, 64 bytes, as in
+  go-qrl since
+  [cyyber/go-qrl@1b8d476](https://github.com/cyyber/go-qrl/commit/1b8d476).
+  `BLOCKHASH` already pushed the 64 bytes the Host reports, so the VM is as it
+  was; the state test host is not. It read no block hashes and reported zero
+  for every block. Now `qrvmone-t8n` and `qrvmone-statetest` read the
+  `blockHashes` of the environment as go-qrl's `t8n` does, a block number to
+  `0x` and exactly 128 hex characters, so the 32-byte hashes of before are an
+  error. A block with no hash there has the one go-qrl's state tests make up,
+  the Keccak-512 hash of its number in decimal, where go-qrl's `t8n` fails.
 - QRVMC is updated to the revision after 3.0.0 that has the Host methods of
   the transient storage, `get_transient_storage` and `set_transient_storage`,
   which `TLOAD` and `TSTORE` call. A Host has to be built against these
@@ -43,8 +78,8 @@ and this project adheres to [Semantic Versioning].
   built against QRVMC 3.0.0, whose interface table ends before the two
   methods. The update also brings the `MockedHost` that `qrvmone-conformance`
   runs on to the always-warm addresses of go-qrl, `0x01` to `0x07`, and
-  `MCOPY` and `CLZ` to the instruction tables of QRVMC, which the unit tests
-  compare with the ones of qrvmone.
+  `MCOPY`, `CLZ` and `KECCAK512` to the instruction tables of QRVMC, which
+  the unit tests compare with the ones of qrvmone.
 - The `expmod` precompile (`0x05`) of the state test host is priced by
   [EIP-7883](https://eips.ethereum.org/EIPS/eip-7883) and bounded by
   [EIP-7823](https://eips.ethereum.org/EIPS/eip-7823), as go-qrl's `bigModExp`

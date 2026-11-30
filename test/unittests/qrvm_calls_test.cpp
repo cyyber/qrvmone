@@ -129,7 +129,7 @@ TEST_P(qrvm, create2)
     ASSERT_EQ(host.recorded_calls.size(), 1);
     const auto& call_msg = host.recorded_calls.back();
     EXPECT_EQ(call_msg.kind, QRVMC_CREATE2);
-    EXPECT_EQ(call_msg.gas, 263780);
+    EXPECT_EQ(call_msg.gas, 263768);
     EXPECT_EQ(call_msg.value, 0x01_bytes64);
     EXPECT_EQ(call_msg.input_size, 0x41);
     EXPECT_EQ(call_msg.create2_salt, 0x5a_bytes64);
@@ -143,13 +143,15 @@ TEST_P(qrvm, create2_salt_cost)
     rev = QRVMC_ZOND;
     const auto code = create2().input(0, 0x20);
 
-    execute(34128, code);
+    // 32000 for CREATE2, 3 for each of the four PUSH1 and for the word of memory, and for the
+    // word of init code 2 (EIP-3860) and the 12 of its Keccak-512 hash.
+    execute(32029, code);
     EXPECT_EQ(result.status_code, QRVMC_SUCCESS);
     ASSERT_EQ(host.recorded_calls.size(), 1);
     EXPECT_EQ(host.recorded_calls.back().kind, QRVMC_CREATE2);
     EXPECT_EQ(host.recorded_calls.back().depth, 1);
 
-    execute(32021 - 1, code);
+    execute(32029 - 1, code);
     EXPECT_EQ(result.status_code, QRVMC_OUT_OF_GAS);
     EXPECT_EQ(result.gas_left, 0);
     EXPECT_EQ(host.recorded_calls.size(), 1);  // No more CREATE2 recorded.
