@@ -61,9 +61,10 @@ This adds the tests `go-qrl/1`, `go-qrl/3`, `go-qrl/24`, `go-qrl/25` and
 `go-qrl/26`, which expect the `exp.json` of each directory, and `go-qrl/4`,
 which expects exit code 4.
 
-Where the checkout has `25/env-missingparentgaslimit.json`, it also adds
-`go-qrl/25/missing_parent_gas_limit`. The parent block of that environment
-used gas and has no gas limit, so there is no base fee to compute from it.
-Both tools refuse it: go-qrl's `t8n` with exit code 3, its code for a
+Where the checkout has `25/env-missingparentgaslimit.json`, which go-qrl has
+since [cyyber/go-qrl@102041d](https://github.com/cyyber/go-qrl/commit/102041d),
+it also adds `go-qrl/25/missing_parent_gas_limit`. The parent block of that
+environment used gas and has no gas limit, so there is no base fee to compute
+from it. Both tools refuse it: go-qrl's `t8n` with exit code 3, its code for a
 configuration error, and `qrvmone-t8n` with exit code 1, the one it has for
 every error of its input.

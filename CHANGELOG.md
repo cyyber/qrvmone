@@ -94,10 +94,11 @@ and this project adheres to [Semantic Versioning].
   environment with `parentBaseFee` needs no `parentGasUsed` and
   `parentGasLimit`: they are zero when not given, which leaves the base fee of
   the parent. A parent that used gas needs a gas limit of at least 2, and is an
-  error without one, as in go-qrl's `t8n`. A withdrawal needs its `index` and
-  `validatorIndex`, which are in the withdrawals root. A transaction may have
-  `"to": null` for a contract creation, which is how go-qrl writes one, and a
-  `chainId` above 255.
+  error without one, as in go-qrl's `t8n` since
+  [cyyber/go-qrl@102041d](https://github.com/cyyber/go-qrl/commit/102041d). A
+  withdrawal needs its `index` and `validatorIndex`, which are in the
+  withdrawals root. A transaction may have `"to": null` for a contract
+  creation, which is how go-qrl writes one, and a `chainId` above 255.
 
 - `SLOAD`, `SSTORE`, `TLOAD` and `TSTORE` use all 512 bits of the slot operand
   as the key, as go-qrl does since
