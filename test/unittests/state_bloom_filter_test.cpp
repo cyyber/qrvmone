@@ -75,11 +75,10 @@ TEST(state_bloom_filter, combine_blooms_simgle_transaction)
 {
     // https://sepolia.etherscan.io/tx/0xe07740662828a58224e2efedf3accd2763ae52c5b281b120019c3b4a0b6862dd
     //
-    // TODO(go-qrl): regression baseline regenerated after the bloom-filter
-    // digest-offset fix (add_to now reads the keccak digest from the low 32
-    // bytes of the 64-byte hash256 instead of the zero-padded high half).
-    // This value is self-derived from qrvmone and must be cross-checked
-    // against the go-qrl reference bloom for this address + topics.
+    // The address and the topics are 64 bytes here, so the filter is not the one of that
+    // transaction. It is the one go-qrl's types.CreateBloom gives for this log
+    // (cyyber/go-qrl 1f5248f): each of the three values sets three bits, taken from its
+    // Keccak-256 hash.
     const auto expected_result =
         "000000000000000000000000000000000000000000000000000000000001000000000000000000000002000000"
         "000000000000000000000000000000000000000000000000100000000000000000000000000000000000000040"

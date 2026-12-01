@@ -37,6 +37,10 @@ class Host : public qrvmc::Host
     const Transaction& m_tx;
     std::vector<Log> m_logs;
 
+    /// The first block get_block_hash() had no hash of in the block environment. A call
+    /// that does not succeed does not reset it, as in go-qrl's t8n.
+    mutable std::optional<int64_t> m_missing_block_hash;
+
 public:
     Host(qrvmc_revision rev, qrvmc::VM& vm, State& state, const BlockInfo& block,
         const Transaction& tx) noexcept
@@ -44,6 +48,13 @@ public:
     {}
 
     [[nodiscard]] std::vector<Log>&& take_logs() noexcept { return std::move(m_logs); }
+
+    /// The number of the first block BLOCKHASH asked the hash of that the block environment
+    /// has no hash of, if there was one.
+    [[nodiscard]] std::optional<int64_t> missing_block_hash() const noexcept
+    {
+        return m_missing_block_hash;
+    }
 
     qrvmc::Result call(const qrvmc_message& msg) noexcept override;
 

@@ -72,6 +72,8 @@ struct Withdrawal
 {
     address recipient;
     uint64_t amount_in_gplanck = 0;  ///< The amount is denominated in gplanck.
+    uint64_t index = 0;              ///< The identifier the consensus layer issued.
+    uint64_t validator_index = 0;    ///< The validator the withdrawal is of.
 
     /// Returns withdrawal amount in planck.
     [[nodiscard]] intx::uint256 get_amount() const noexcept
@@ -114,6 +116,8 @@ struct Transaction
     std::optional<address> to;
     intx::uint256 value;
     AccessList access_list;
+    /// The chain the transaction is for. It is in the hash of the transaction, and CHAINID
+    /// pushes it. Zero stands for no chain id, for which CHAINID pushes 1.
     uint64_t chain_id = 0;
     uint64_t nonce = 0;
     /// Signature scheme descriptor, always 3 bytes (go-qrl DynamicFeeTx.Descriptor).
@@ -138,11 +142,22 @@ struct TransactionReceipt
     int64_t gas_used = 0;
     std::vector<Log> logs;
     BloomFilter logs_bloom_filter;
+
+    /// The gas used in the block up to and including this transaction. A receipt commits
+    /// to it and not to gas_used, so the receipts root needs it. transition() executes one
+    /// transaction and leaves it zero: the caller that runs a block sets it.
+    int64_t cumulative_gas_used = 0;
+
+    /// The number of the first block the transaction asked the hash of, with BLOCKHASH,
+    /// that BlockInfo::known_block_hashes has no hash of. The transaction got the made-up
+    /// hash of go-qrl's state tests for it. It is not part of the receipt: go-qrl's t8n
+    /// fails on such a transaction, and the caller that runs a block may do the same.
+    std::optional<int64_t> missing_block_hash;
 };
 
 /// Finalize state after applying a "block" of transactions.
 ///
-/// Applies withdrawals and deletes empty touched accounts.
+/// Applies withdrawals and then deletes empty touched accounts.
 void finalize(State& state, qrvmc_revision rev, std::span<Withdrawal> withdrawals);
 
 [[nodiscard]] std::variant<TransactionReceipt, std::error_code> transition(
@@ -156,5 +171,8 @@ void finalize(State& state, qrvmc_revision rev, std::span<Withdrawal> withdrawal
 
 /// Defines how to RLP-encode a Log.
 [[nodiscard]] bytes rlp_encode(const Log& log);
+
+/// Defines how to RLP-encode a Withdrawal.
+[[nodiscard]] bytes rlp_encode(const Withdrawal& withdrawal);
 
 }  // namespace qrvmone::state

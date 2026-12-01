@@ -13,11 +13,8 @@ namespace
 {
 /// The collection of nibbles (4-bit values) representing a path in a MPT.
 ///
-/// Trie keys are typically Keccak-256 hashes wrapped in the post-migration
-/// 64-byte bytes64 container (32-byte hash in the low half, upper half
-/// zeroed), so each key is 64 bytes wide and produces 128 nibbles. Sizing
-/// the inline buffer at 128 leaves enough headroom for any current call
-/// site without dropping back to a heap allocation.
+/// The longest keys are the Keccak-512 hashes of the state and storage tries: 64 bytes,
+/// so 128 nibbles, which is what the buffer holds.
 struct Path
 {
     size_t length = 0;  // TODO: Can be converted to uint8_t.
@@ -157,7 +154,8 @@ public:
 
     void insert(const Path& path, bytes&& value);
 
-    [[nodiscard]] hash256 hash() const;
+    /// The RLP encoding of the node.
+    [[nodiscard]] bytes encode() const;
 };
 
 void MPTNode::insert(const Path& path, bytes&& value)  // NOLINT(misc-no-recursion)
@@ -225,51 +223,49 @@ void MPTNode::insert(const Path& path, bytes&& value)  // NOLINT(misc-no-recursi
     }
 }
 
-hash256 MPTNode::hash() const  // NOLINT(misc-no-recursion)
+namespace
+{
+/// The form a node has inside its parent. As in go-qrl's trie (hasher.go), a node
+/// whose RLP encoding is shorter than a hash is embedded as it is, and any other node is
+/// replaced with the Keccak-512 hash of its encoding: a 64-byte string.
+bytes node_reference(bytes&& encoded)
+{
+    if (encoded.size() < sizeof(bytes64{}.bytes))
+        return std::move(encoded);
+    return rlp::encode(bytes_view{keccak512(encoded)});
+}
+}  // namespace
+
+bytes MPTNode::encode() const  // NOLINT(misc-no-recursion)
 {
     switch (m_kind)
     {
     case Kind::leaf:
     {
-        return keccak256(rlp::encode_tuple(m_path.encode(false), m_value));
+        return rlp::encode_tuple(m_path.encode(false), m_value);
     }
     case Kind::branch:
     {
         assert(m_path.length == 0);
 
-        // Temporary storage for children hashes.
-        // The `bytes` type could be used instead, but this way dynamic allocation is avoided.
-        hash256 children_hashes[num_children];
-
-        // Views of children hash bytes.
-        // Additional always empty item is hash list terminator
-        // (required by the spec, although not needed for uniqueness).
-        bytes_view children_hash_bytes[num_children + 1];
-
-        for (size_t i = 0; i < num_children; ++i)
+        // The 16 children, each an empty string where there is none, and the value of
+        // the branch node, which is always empty: no key is a prefix of another one.
+        static constexpr uint8_t empty = 0x80;
+        bytes content;
+        for (const auto& child : m_children)
         {
-            if (m_children[i])
-            {
-                children_hashes[i] = m_children[i]->hash();
-                // After the 64-byte VM-word migration hash256 is 64 bytes
-                // wide, but the MPT spec stores 32-byte child hashes inside
-                // branch nodes. Slice to the low 32 bytes (the meaningful
-                // keccak output) so RLP-encoded branches stay
-                // Ethereum-compatible.
-                children_hash_bytes[i] =
-                    bytes_view{children_hashes[i].bytes + 32, 32};
-            }
+            if (child)
+                content += node_reference(child->encode());
+            else
+                content += empty;
         }
-
-        return keccak256(rlp::encode(children_hash_bytes));
+        content += empty;
+        return rlp::internal::wrap_list(content);
     }
     case Kind::ext:
     {
-        // Slice the child hash to its 32-byte low half for the same reason
-        // as the branch case above.
-        const auto child_hash = m_children[0]->hash();
-        return keccak256(rlp::encode_tuple(
-            m_path.encode(true), bytes_view{child_hash.bytes + 32, 32}));
+        return rlp::internal::wrap_list(
+            rlp::encode(m_path.encode(true)) + node_reference(m_children[0]->encode()));
     }
     }
 
@@ -289,11 +285,12 @@ void MPT::insert(bytes_view key, bytes&& value)
         m_root->insert(Path{key}, std::move(value));
 }
 
-[[nodiscard]] hash256 MPT::hash() const
+[[nodiscard]] bytes64 MPT::hash() const
 {
     if (m_root == nullptr)
         return emptyMPTHash;
-    return m_root->hash();
+    // The root node is hashed whatever its size.
+    return keccak512(m_root->encode());
 }
 
 }  // namespace qrvmone::state

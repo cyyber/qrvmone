@@ -4,6 +4,7 @@
 
 #include "state.hpp"
 #include <algorithm>
+#include <utility>
 #include "errors.hpp"
 #include "host.hpp"
 #include "rlp.hpp"
@@ -113,23 +114,33 @@ qrvmc_message build_message(const Transaction& tx, int64_t execution_gas_limit) 
 
 void finalize(State& state, qrvmc_revision /*rev*/, std::span<Withdrawal> withdrawals)
 {
+    for (const auto& withdrawal : withdrawals)
+        state.touch(withdrawal.recipient).balance += withdrawal.get_amount();
+
+    // The empty accounts that were touched are deleted after the withdrawals, which touch
+    // their recipients: a withdrawal of nothing does not create an account. go-qrl commits
+    // the state of a block the same way.
     std::erase_if(state.get_accounts(), [](const std::pair<const address, Account>& p) noexcept {
         const auto& acc = p.second;
         return acc.erasable && acc.is_empty();
     });
-
-    for (const auto& withdrawal : withdrawals)
-        state.touch(withdrawal.recipient).balance += withdrawal.get_amount();
 }
 
 std::variant<TransactionReceipt, std::error_code> transition(
     State& state, const BlockInfo& block, const Transaction& tx, qrvmc_revision rev, qrvmc::VM& vm)
 {
-    auto& sender_acc = state.get(tx.sender);
-    const auto validation_result = validate_transaction(sender_acc, block, tx, rev);
+    // A sender without an account has what an empty account has: no nonce, no balance and
+    // no code. Its transaction is rejected for the balance unless it costs nothing, and the
+    // account is not created for a transaction that is rejected.
+    auto* const sender_ptr = state.find(tx.sender);
+    const Account no_account;
+    const auto validation_result = validate_transaction(
+        sender_ptr != nullptr ? std::as_const(*sender_ptr) : no_account, block, tx, rev);
 
     if (holds_alternative<std::error_code>(validation_result))
         return get<std::error_code>(validation_result);
+
+    auto& sender_acc = sender_ptr != nullptr ? *sender_ptr : state.insert(tx.sender);
 
     const auto execution_gas_limit = get<int64_t>(validation_result);
 
@@ -179,14 +190,26 @@ std::variant<TransactionReceipt, std::error_code> transition(
     std::erase_if(state.get_accounts(),
         [](const std::pair<const address, Account>& p) noexcept { return p.second.destructed; });
 
-    // EIP-1153: the transient storage does not outlive the transaction.
+    // What a transaction leaves behind for the next one of the block is the state alone.
+    // The transient storage (EIP-1153) and the warm accounts and slots (EIP-2929) do not
+    // outlive it, and the values the storage has now are the original ones (EIP-2200) of
+    // the next transaction.
     for (auto& [_, acc] : state.get_accounts())
+    {
         acc.transient_storage.clear();
+        acc.access_status = QRVMC_ACCESS_COLD;
+        for (auto& [key, value] : acc.storage)
+        {
+            value.access_status = QRVMC_ACCESS_COLD;
+            value.original = value.current;
+        }
+    }
 
     auto receipt = TransactionReceipt{tx.kind, result.status_code, gas_used, host.take_logs(), {}};
 
     // Cannot put it into constructor call because logs are std::moved from host instance.
     receipt.logs_bloom_filter = compute_bloom_filter(receipt.logs);
+    receipt.missing_block_hash = host.missing_block_hash();
 
     return receipt;
 }
@@ -199,9 +222,8 @@ std::variant<TransactionReceipt, std::error_code> transition(
 
 namespace
 {
-/// RLP of the access list with 32-byte storage keys, as go-qrl's
-/// AccessTuple{Address, StorageKeys []common.Hash} encodes it. qrvmone keeps the
-/// keys in 64-byte containers whose low 32 bytes hold the key.
+/// RLP of the access list, as go-qrl's AccessTuple{Address, StorageKeys []common.Hash512}
+/// encodes it: a storage key is the whole 64 bytes.
 bytes rlp_encode_access_list(const AccessList& access_list)
 {
     bytes content;
@@ -209,7 +231,7 @@ bytes rlp_encode_access_list(const AccessList& access_list)
     {
         bytes keys_content;
         for (const auto& key : keys)
-            keys_content += rlp::encode(bytes_view{key.bytes + 32, 32});
+            keys_content += rlp::encode(bytes_view{key});
         content += rlp::internal::wrap_list(
             rlp::encode(bytes_view{addr.bytes, sizeof(addr.bytes)}) +
             rlp::internal::wrap_list(keys_content));
@@ -244,8 +266,16 @@ bytes rlp_encode_access_list(const AccessList& access_list)
 {
     const auto prefix = receipt.kind == Transaction::Kind::eip1559 ? bytes{0x02} : bytes{};
     return prefix + rlp::encode_tuple(receipt.status == QRVMC_SUCCESS,
-                        static_cast<uint64_t>(receipt.gas_used),
+                        static_cast<uint64_t>(receipt.cumulative_gas_used),
                         bytes_view(receipt.logs_bloom_filter), receipt.logs);
+}
+
+/// RLP of a withdrawal, as go-qrl's types.Withdrawal: [index, validator index, address,
+/// amount].
+[[nodiscard]] bytes rlp_encode(const Withdrawal& withdrawal)
+{
+    return rlp::encode_tuple(withdrawal.index, withdrawal.validator_index, withdrawal.recipient,
+        withdrawal.amount_in_gplanck);
 }
 
 }  // namespace qrvmone::state

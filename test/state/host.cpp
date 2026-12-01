@@ -310,6 +310,11 @@ qrvmc_tx_context Host::get_tx_context() const noexcept
         std::min(m_tx.max_priority_gas_price, m_tx.max_gas_price - m_block.base_fee);
     const auto effective_gas_price = m_block.base_fee + priority_gas_price;
 
+    // CHAINID pushes the chain id of the transaction, which qrvmone-t8n sets from
+    // --state.chainid. A transaction without one, as the one of a state test, is on the
+    // chain 1 of go-qrl's tests.
+    const auto chain_id = m_tx.chain_id != 0 ? m_tx.chain_id : uint64_t{1};
+
     return qrvmc_tx_context{
         to_be256(effective_gas_price),  // By EIP-1559.
         m_tx.sender,
@@ -318,7 +323,7 @@ qrvmc_tx_context Host::get_tx_context() const noexcept
         m_block.timestamp,
         m_block.gas_limit,
         m_block.prev_randao,
-        0x01_bytes64,  // Chain ID is expected to be 1.
+        to_be256(chain_id),
         to_be256(m_block.base_fee),
     };
 }
@@ -332,6 +337,9 @@ bytes64 Host::get_block_hash(int64_t block_number) const noexcept
     // A block the environment has no hash of gets the made-up one of go-qrl's state tests
     // (vmTestBlockHash in tests/state_test_util.go): the Keccak-512 hash of the block number
     // written in decimal. The VM only asks for one of the 256 blocks before the current one.
+    // The block is remembered: go-qrl's t8n makes up no hash and fails instead.
+    if (!m_missing_block_hash.has_value())
+        m_missing_block_hash = block_number;
     const auto number = std::to_string(block_number);
     return keccak512({reinterpret_cast<const uint8_t*>(number.data()), number.size()});
 }
