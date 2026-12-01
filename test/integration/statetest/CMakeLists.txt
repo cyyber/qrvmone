@@ -74,6 +74,18 @@ set_tests_properties(
     PASS_REGULAR_EXPRESSION "path: Path does not exist: invalid\\.json"
 )
 
+# A state test whose environment has "blockHashes", which is of the environment of t8n.
+# The expected post-state root is the one go-qrl's `qrvm statetest` has for the file: it
+# does not read them, and BLOCKHASH pushes the made-up hash of the block.
+add_test(
+    NAME ${PREFIX}/blockhash
+    COMMAND qrvmone-statetest ${CMAKE_CURRENT_SOURCE_DIR}/blockhash/blockhash.json
+)
+set_tests_properties(
+    ${PREFIX}/blockhash PROPERTIES
+    PASS_REGULAR_EXPRESSION [=[\[  PASSED  \] 1 test]=]
+)
+
 add_test(
     NAME ${PREFIX}/trace
     COMMAND qrvmone-statetest ${TESTS1}/SuiteA/test1.json --trace

@@ -428,7 +428,14 @@ static void from_json(const json::json& j, StateTransitionTest& o)
 
     o.multi_tx = j_t.at("transaction").get<TestMultiTransaction>();
 
-    o.block = from_json<state::BlockInfo>(j_t.at("env"));
+    // The environment of a state test has no block hashes in go-qrl: BLOCKHASH pushes the
+    // made-up hash of a block there, whatever the file says. The "blockHashes" that the
+    // environment of t8n has are left out before it is read, so that a state test gives the
+    // root go-qrl's gives.
+    auto j_env = j_t.at("env");
+    if (j_env.is_object())
+        j_env.erase("blockHashes");
+    o.block = from_json<state::BlockInfo>(j_env);
 
     if (const auto& info = j_t.at("_info"); info.contains("labels"))
     {

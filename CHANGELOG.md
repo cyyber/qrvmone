@@ -85,7 +85,8 @@ and this project adheres to [Semantic Versioning].
 - `qrvmone-t8n` exits with code 4 when a transaction asks, with `BLOCKHASH`,
   for the hash of a block that the `blockHashes` of the environment do not
   have, and writes no output, as go-qrl's `t8n` does. It gave the block the
-  hash go-qrl's state tests make up. `qrvmone-statetest` still does.
+  hash go-qrl's state tests make up, which is what `qrvmone-statetest` gives
+  every block.
 - `qrvmone-t8n` fails when `--input.txs` is not a JSON array of transactions.
   It skipped the transactions without an error, which is what happened to the
   RLP form go-qrl's `t8n` also reads, a JSON string.
@@ -124,11 +125,12 @@ and this project adheres to [Semantic Versioning].
   [cyyber/go-qrl@1b8d476](https://github.com/cyyber/go-qrl/commit/1b8d476).
   `BLOCKHASH` already pushed the 64 bytes the Host reports, so the VM is as it
   was; the state test host is not. It read no block hashes and reported zero
-  for every block. Now `qrvmone-t8n` and `qrvmone-statetest` read the
-  `blockHashes` of the environment as go-qrl's `t8n` does, a block number to
-  `0x` and exactly 128 hex characters, so the 32-byte hashes of before are an
-  error. In `qrvmone-statetest` a block with no hash there has the one go-qrl's
-  state tests make up, the Keccak-512 hash of its number in decimal.
+  for every block. Now `qrvmone-t8n` reads the `blockHashes` of the
+  environment as go-qrl's `t8n` does, a block number to `0x` and exactly 128
+  hex characters, so the 32-byte hashes of before are an error.
+  `qrvmone-statetest` gives every block the hash go-qrl's state tests make up,
+  the Keccak-512 hash of its number in decimal. It does not read `blockHashes`:
+  the environment of a state test has none in go-qrl.
 - QRVMC is updated to the revision after 3.0.0 that has the Host methods of
   the transient storage, `get_transient_storage` and `set_transient_storage`,
   which `TLOAD` and `TSTORE` call. A Host has to be built against these

@@ -194,11 +194,12 @@ tool:
   for either; `qrvmone-t8n` executes it.
 - The text of the error of a rejected transaction is its own.
 
-`BLOCKHASH` pushes the hash the `blockHashes` of the environment have of the
-block, a 64-byte Keccak-512 hash. For a block that has none there,
-`qrvmone-t8n` exits with code 4, as go-qrl's `t8n` does, and
-`qrvmone-statetest` pushes the Keccak-512 hash of the block number in decimal,
-as go-qrl's state tests do.
+In `qrvmone-t8n`, `BLOCKHASH` pushes the hash the `blockHashes` of the
+environment have of the block, a 64-byte Keccak-512 hash. For a block that has
+none there it exits with code 4, as go-qrl's `t8n` does. A state test has no
+block hashes in go-qrl: `qrvmone-statetest` does not read `blockHashes` and
+pushes the Keccak-512 hash of the block number in decimal for every block, as
+go-qrl's state tests do.
 
 ### Conformance with go-qrl
 

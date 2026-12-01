@@ -127,6 +127,55 @@ TEST(statetest_loader, load_minimal_test)
 }
 
 
+TEST(statetest_loader, state_test_has_no_block_hashes)
+{
+    // "blockHashes" is of the environment of t8n. go-qrl's state tests do not read it and
+    // give every block a made-up hash, so a state test is loaded without them, whatever
+    // they are: a hash t8n takes, or one it refuses.
+    const auto env = [](std::string_view hash) {
+        return std::string{R"({
+            "currentNumber": "2",
+            "currentTimestamp": "0",
+            "currentGasLimit": "0",
+            "currentCoinbase": "Q00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "currentRandom": "",
+            "blockHashes": {"1": ")"} +
+               std::string{hash} + R"("}
+        })";
+    };
+    const auto state_test = [](const std::string& j_env) {
+        std::istringstream s{std::string{R"({
+            "test": {
+                "_info": {},
+                "pre": {},
+                "transaction": {
+                    "sender": "Q00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "to": "",
+                    "data": null,
+                    "gasLimit": "0",
+                    "value": null,
+                    "maxFeePerGas": "",
+                    "maxPriorityFeePerGas": ""
+                },
+                "post": {},
+                "env": )"} + j_env + "}}"};
+        return load_state_test(s);
+    };
+
+    const auto hash = "0x" + std::string(128, '7');
+    EXPECT_EQ(
+        test::from_json<state::BlockInfo>(json::json::parse(env(hash))).known_block_hashes.size(),
+        1);
+    const auto st = state_test(env(hash));
+    EXPECT_EQ(st.block.number, 2);
+    EXPECT_TRUE(st.block.known_block_hashes.empty());
+
+    const auto short_hash = "0x" + std::string(64, '7');
+    EXPECT_THROW(test::from_json<state::BlockInfo>(json::json::parse(env(short_hash))),
+        std::invalid_argument);
+    EXPECT_TRUE(state_test(env(short_hash)).block.known_block_hashes.empty());
+}
+
 TEST(statetest_loader, alloc_round_trip)
 {
     using namespace qrvmc::literals;
