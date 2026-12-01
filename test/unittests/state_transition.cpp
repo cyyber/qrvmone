@@ -25,6 +25,7 @@ void state_transition::TearDown()
     qrvmone::state::finalize(state, rev, block.withdrawals);
 
     EXPECT_EQ(receipt.status, expect.status);
+    EXPECT_EQ(receipt.missing_block_hash, expect.missing_block_hash);
     if (expect.gas_used.has_value())
     {
         EXPECT_EQ(receipt.gas_used, *expect.gas_used);

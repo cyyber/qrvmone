@@ -166,17 +166,40 @@ All tools are built with `QRVMONE_TESTING=ON`.
 | `qrvmone-bench` | Benchmarks: `qrvmone-bench test/qrvm-benchmarks/benchmarks`. |
 | `qrvmone-conformance` | Runner for go-qrl's VM conformance corpus; see below. |
 
-State test and t8n fixtures use the conventions go-qrl had before its 512-bit
-state format: `Q` followed by exactly 128 hex characters for addresses, 32-byte
-storage keys and 64-byte storage values. The two tools do not follow that format
-yet. They read storage keys of at most 32 bytes and compute state, transaction
-and receipt roots over tries with 32-byte Keccak-256 paths and node hashes,
-where go-qrl now has 64-byte keys and Keccak-512 tries, so their roots differ
-from go-qrl's. What a contract can observe does follow it: the storage keys of
-the VM, the code hash, the address `CREATE2` derives and the block hashes. The
-`blockHashes` of an environment are 64-byte Keccak-512 hashes, and `BLOCKHASH`
-of a block that has none there pushes the Keccak-512 hash of its number in
-decimal, as in go-qrl's state tests.
+State test and t8n fixtures follow go-qrl's 512-bit state format: `Q` followed
+by exactly 128 hex characters for addresses, and 64-byte storage keys and
+values. A storage key of an allocation has at most 128 hex characters and is
+padded on the left, as in go-qrl; one of an access list is `0x` and exactly 128
+hex characters. The roots are go-qrl's as well. The state, storage,
+transaction, receipt and withdrawal tries have Keccak-512 node hashes, and the
+state and storage tries are keyed by the Keccak-512 hash of the address and of
+the storage key. A transaction hash, the hash of the logs and the bits of the
+logs bloom are Keccak-256, as in go-qrl.
+
+`qrvmone-t8n` writes the result go-qrl's `t8n` (`qrvm t8n`) writes for the same
+allocation, environment and transactions, with the same fields, and its
+`--output.body` is the one go-qrl writes and reads back. The integration tests
+compare the two on fixtures; see
+[test/integration/t8n](test/integration/t8n/README.md), also for running
+go-qrl's own `t8n` fixtures. `qrvmone-t8n` is not a replacement for go-qrl's
+tool:
+
+- It takes the transactions as a JSON array, each one signed and with its
+  `sender`. It does not sign a transaction that comes with a seed, read the RLP
+  form go-qrl takes from a file named `.rlp`, verify a signature or derive the
+  sender from the public key.
+- It does not compare the nonce of a transaction with the one of its sender,
+  and it checks the gas limit of a transaction against the gas limit of the
+  block, not against the gas the block has left. go-qrl rejects a transaction
+  for either; `qrvmone-t8n` executes it.
+- The text of the error of a rejected transaction is its own.
+
+In `qrvmone-t8n`, `BLOCKHASH` pushes the hash the `blockHashes` of the
+environment have of the block, a 64-byte Keccak-512 hash. For a block that has
+none there it exits with code 4, as go-qrl's `t8n` does. A state test has no
+block hashes in go-qrl: `qrvmone-statetest` does not read `blockHashes` and
+pushes the Keccak-512 hash of the block number in decimal for every block, as
+go-qrl's state tests do.
 
 ### Conformance with go-qrl
 

@@ -39,8 +39,67 @@ and this project adheres to [Semantic Versioning].
   It takes the offset and the size of a memory range, as `KECCAK256` does, and
   pushes its Keccak-512 hash, which fills the 512-bit word. It costs 60 gas,
   12 gas for each 64-byte word hashed and the expansion of memory.
+- Integration tests of `qrvmone-t8n` in `test/integration/t8n`. Each runs the
+  tool on a fixture and requires the result and the allocation go-qrl's `t8n`
+  wrote for the same input
+  ([cyyber/go-qrl@1f5248f](https://github.com/cyyber/go-qrl/commit/1f5248f)).
+  The fixtures are a block with storage above 2^256, logs, a revert, a
+  contract creation, an access list and withdrawals, a block with rejected
+  transactions, and `BLOCKHASH` with and without the hash of the block. They
+  need CMake 3.19. With `QRVMONE_GO_QRL_T8N_TESTDATA` set to the
+  `cmd/qrvm/testdata` directory of a go-qrl checkout, the fixtures of go-qrl's
+  own `t8n` tests run too.
+- `qrvmone-t8n` writes the fields of go-qrl's result that it did not have: the
+  `withdrawalsRoot`, and in a receipt the `type`, the `effectiveGasPrice`, the
+  logs and the address of a created contract.
 
 ### Changed
+
+- `qrvmone-statetest` and `qrvmone-t8n` compute the roots of go-qrl's 512-bit
+  state format, so they are the roots go-qrl has for the same state,
+  transactions, receipts and withdrawals. A trie node is referred to by the
+  64-byte Keccak-512 hash of its RLP, and a node whose RLP is shorter than 64
+  bytes is embedded in its parent. The state trie is keyed by the Keccak-512
+  hash of the address and holds the 64-byte storage root and Keccak-512 code
+  hash of an account. The storage trie is keyed by the Keccak-512 hash of the
+  whole 64-byte storage key. The roots were Keccak-256 hashes of tries with
+  32-byte paths and node hashes, and the storage trie used the low 32 bytes of
+  a key. The expected roots of the unit tests and the post-state root of the
+  state test fixture are go-qrl's.
+- Fixtures have 64-byte storage keys. A storage key of an allocation has up to
+  128 hex characters, where 64 was the limit, and `qrvmone-t8n` writes all 128
+  in `--output.alloc`. A storage key of an access list is `0x` and exactly 128
+  hex characters, as go-qrl's `common.Hash512`, and is encoded as 64 bytes in
+  the transaction. The 64 hex characters of before are an error.
+- `qrvmone-t8n` prints the transaction hashes and the `logsHash` as 32 bytes,
+  which is what a Keccak-256 hash is in go-qrl. They had 32 zero bytes in
+  front.
+- `qrvmone-t8n` takes 1 for `--state.chainid` when it is not given, as go-qrl's
+  `t8n` does. It took 0, which gave every transaction another hash than in
+  go-qrl. `CHAINID` pushes that chain id: the state test host pushed 1 whatever
+  the chain id was. A state test has no chain id and still gets 1.
+- `qrvmone-t8n` leaves `rejected` out of the result when no transaction is
+  rejected, and has no `root` in a receipt, as go-qrl's `t8n`. The
+  `transactionIndex` of a receipt counts the transactions that are in the
+  block, not the rejected ones.
+- `qrvmone-t8n` exits with code 4 when a transaction asks, with `BLOCKHASH`,
+  for the hash of a block that the `blockHashes` of the environment do not
+  have, and writes no output, as go-qrl's `t8n` does. It gave the block the
+  hash go-qrl's state tests make up, which is what `qrvmone-statetest` gives
+  every block.
+- `qrvmone-t8n` fails when `--input.txs` is not a JSON array of transactions.
+  It skipped the transactions without an error, which is what happened to the
+  RLP form go-qrl's `t8n` also reads, a JSON string.
+- The fixture loader takes what go-qrl takes. An account of an allocation needs
+  a `balance` only: without `nonce`, `code` or `storage` it has none. An
+  environment with `parentBaseFee` needs no `parentGasUsed` and
+  `parentGasLimit`: they are zero when not given, which leaves the base fee of
+  the parent. A parent that used gas needs a gas limit of at least 2, and is an
+  error without one, as in go-qrl's `t8n` since
+  [cyyber/go-qrl@102041d](https://github.com/cyyber/go-qrl/commit/102041d). A
+  withdrawal needs its `index` and `validatorIndex`, which are in the
+  withdrawals root. A transaction may have `"to": null` for a contract
+  creation, which is how go-qrl writes one, and a `chainId` above 255.
 
 - `SLOAD`, `SSTORE`, `TLOAD` and `TSTORE` use all 512 bits of the slot operand
   as the key, as go-qrl does since
@@ -60,20 +119,18 @@ and this project adheres to [Semantic Versioning].
 - The state test host reports the Keccak-512 hash of an account's code to
   `EXTCODEHASH`, a 64-byte value, and derives the address of a `CREATE2` from
   the 64-byte Keccak-512 hash of the init code, as go-qrl's
-  `crypto.CreateAddress2` does. Both were Keccak-256 hashes. The state,
-  transaction and receipt roots of `qrvmone-statetest` and `qrvmone-t8n` are
-  not in go-qrl's 512-bit state format yet: the tries still have 32-byte
-  Keccak-256 paths and node hashes, and the fixtures 32-byte storage keys.
+  `crypto.CreateAddress2` does. Both were Keccak-256 hashes.
 - A block hash is the Keccak-512 hash of the block header, 64 bytes, as in
   go-qrl since
   [cyyber/go-qrl@1b8d476](https://github.com/cyyber/go-qrl/commit/1b8d476).
   `BLOCKHASH` already pushed the 64 bytes the Host reports, so the VM is as it
   was; the state test host is not. It read no block hashes and reported zero
-  for every block. Now `qrvmone-t8n` and `qrvmone-statetest` read the
-  `blockHashes` of the environment as go-qrl's `t8n` does, a block number to
-  `0x` and exactly 128 hex characters, so the 32-byte hashes of before are an
-  error. A block with no hash there has the one go-qrl's state tests make up,
-  the Keccak-512 hash of its number in decimal, where go-qrl's `t8n` fails.
+  for every block. Now `qrvmone-t8n` reads the `blockHashes` of the
+  environment as go-qrl's `t8n` does, a block number to `0x` and exactly 128
+  hex characters, so the 32-byte hashes of before are an error.
+  `qrvmone-statetest` gives every block the hash go-qrl's state tests make up,
+  the Keccak-512 hash of its number in decimal. It does not read `blockHashes`:
+  the environment of a state test has none in go-qrl.
 - QRVMC is updated to the revision after 3.0.0 that has the Host methods of
   the transient storage, `get_transient_storage` and `set_transient_storage`,
   which `TLOAD` and `TSTORE` call. A Host has to be built against these
@@ -95,6 +152,28 @@ and this project adheres to [Semantic Versioning].
 
 ### Fixed
 
+- In a block of more than one transaction, `qrvmone-t8n` starts every
+  transaction with all accounts and storage slots cold, and with the values
+  the storage has then as the original values. It kept both from the
+  transactions before, so a slot one of them had touched cost 2100 gas less to
+  access and `SSTORE` was priced against the value from the start of the
+  block. State tests run one transaction and were not affected.
+- The receipts root is over the gas used in the block up to each transaction,
+  which is what a receipt holds. It was over the gas of the transaction alone,
+  so the root was wrong from the second receipt on.
+- `qrvmone-t8n` writes the status of a receipt. It was `0x1` for every
+  transaction, also one that failed.
+- A withdrawal of nothing to an address without an account does not leave an
+  empty account in the state. Empty accounts were deleted before the
+  withdrawals were applied.
+- A transaction from an address without an account is rejected for its
+  balance. `qrvmone-t8n` crashed on it.
+- `--output.body` of `qrvmone-t8n` is the RLP list go-qrl's `t8n` writes, in
+  which a transaction is a byte string of its type and its RLP, and is written
+  as a JSON string. The transactions were put in the list without that string
+  around them, and the file had no quotes, so go-qrl could not read it. The
+  body has all transactions of the input, as go-qrl's, not only the ones in
+  the block.
 - The precompile table of the state test host is indexed by the precompile
   address. It had been one entry short since the precompile at `0x03` was
   removed, so every address from `0x03` up got the pricing and execution of

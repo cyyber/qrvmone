@@ -106,59 +106,53 @@ hash256 from_json<hash256>(const json::json& j)
 }
 
 /// Parses an allocation storage key as go-qrl's storageJSON (core/genesis.go) does: an
-/// optional lowercase 0x prefix and at most 64 hex characters, an even number of them,
-/// left-padded into 32 bytes. The key is returned in the low half of a 64-byte word. That is
-/// the form go-qrl had before its 512-bit state format, which takes up to 128 hex characters:
-/// a fixture cannot allocate a slot at or above 2**256 here, though the VM addresses those.
+/// optional lowercase 0x prefix and at most 128 hex characters, left-padded into the 64
+/// bytes of a storage key.
 static bytes64 storage_key_from_json(const json::json& j)
 {
     const auto s = j.get<std::string>();
-    // storageJSON trims one lowercase 0x prefix and limits what is left to 64 characters.
+    // storageJSON trims one lowercase 0x prefix and limits what is left to 128 characters.
     auto hex = std::string_view{s};
     if (hex.starts_with("0x"))
         hex.remove_prefix(2);
-    if (hex.size() > 64)
+    if (hex.size() > 2 * sizeof(bytes64{}.bytes))
         throw std::invalid_argument("too many hex characters in storage key: " + s);
     // Decode the original text, not the trimmed one: the QRVMC decoder strips the same single
     // prefix and rejects a second one, which the trimmed text would have it strip again.
-    const auto key = qrvmc::from_hex<hash256>(s);
+    const auto key = qrvmc::from_hex<bytes64>(s);
     if (!key.has_value())
         throw std::invalid_argument("invalid hex storage key: " + s);
     return *key;
 }
 
-/// Parses an access-list storage key as go-qrl's common.Hash does: 0x or 0X followed by
-/// exactly 64 hex characters. The prefix is normalised to 0x before decoding, which is the
-/// only form the QRVMC decoder strips.
-static bytes64 access_list_storage_key_from_json(const json::json& j)
-{
-    auto s = j.get<std::string>();
-    if (s.size() != 66 || !(s.starts_with("0x") || s.starts_with("0X")))
-        throw std::invalid_argument(
-            "access list storage key must be 0x followed by 64 hex characters: " + s);
-    s[1] = 'x';
-    const auto key = qrvmc::from_hex<hash256>(s);
-    if (!key.has_value())
-        throw std::invalid_argument("invalid hex in access list storage key: " + s);
-    return *key;
-}
-
-/// Parses a block hash as go-qrl's common.Hash512 does: 0x or 0X followed by exactly 128 hex
-/// characters. A block hash is a 64-byte Keccak-512 hash, so a shorter one is an error and is
-/// not left-padded: that would be the 32-byte hash go-qrl had before, which it rejects now.
-static bytes64 block_hash_from_json(const json::json& j)
+/// Parses a 64-byte hash as go-qrl's common.Hash512 does: 0x or 0X followed by exactly 128
+/// hex characters. A shorter one is an error and is not left-padded: that would be the
+/// 32-byte form go-qrl had before its 512-bit state format, which it rejects now. The prefix
+/// is normalised to 0x before decoding, which is the only form the QRVMC decoder strips.
+static bytes64 hash512_from_json(const json::json& j, const std::string& what)
 {
     auto s = j.get<std::string>();
     constexpr auto hex_length = 2 * sizeof(bytes64{}.bytes);
     if (s.size() != 2 + hex_length || !(s.starts_with("0x") || s.starts_with("0X")))
-        throw std::invalid_argument(
-            "block hash must be 0x followed by " + std::to_string(hex_length) +
-            " hex characters: " + s);
+        throw std::invalid_argument(what + " must be 0x followed by " +
+                                    std::to_string(hex_length) + " hex characters: " + s);
     s[1] = 'x';
     const auto hash = qrvmc::from_hex<bytes64>(s);
     if (!hash.has_value())
-        throw std::invalid_argument("invalid hex in block hash: " + s);
+        throw std::invalid_argument("invalid hex in " + what + ": " + s);
     return *hash;
+}
+
+/// Parses an access-list storage key: a common.Hash512 in go-qrl, the whole 64-byte key.
+static bytes64 access_list_storage_key_from_json(const json::json& j)
+{
+    return hash512_from_json(j, "access list storage key");
+}
+
+/// Parses a block hash: a common.Hash512 in go-qrl, a 64-byte Keccak-512 hash.
+static bytes64 block_hash_from_json(const json::json& j)
+{
+    return hash512_from_json(j, "block hash");
 }
 
 /// Parses a decimal or 0x hex string into a uint256; the exec-spec-tests "0x:bigint" marker
@@ -242,9 +236,21 @@ state::BlockInfo from_json<state::BlockInfo>(const json::json& j)
         base_fee = from_json<uint64_t>(j.at("currentBaseFee"));
     else if (j.contains("parentBaseFee"))
     {
-        base_fee = calculate_current_base_fee_eip1559(from_json<uint64_t>(j.at("parentGasUsed")),
-            from_json<uint64_t>(j.at("parentGasLimit")),
-            from_json<uint64_t>(j.at("parentBaseFee")));
+        // As in go-qrl's t8n, the gas used and the gas limit of the parent block are zero
+        // when the environment has none, which makes the base fee that of the parent.
+        const auto parent_gas = [&j](const char* key) {
+            const auto it = j.find(key);
+            return it != j.end() ? from_json<uint64_t>(*it) : uint64_t{0};
+        };
+        const auto parent_gas_used = parent_gas("parentGasUsed");
+        const auto parent_gas_limit = parent_gas("parentGasLimit");
+        // The base fee changes by the gas the parent used over or under its gas target, half
+        // of its gas limit, divided by that target. A parent that used gas therefore needs a
+        // target above zero. go-qrl's t8n refuses the same environments (applyBaseFeeChecks).
+        if (parent_gas_used != 0 && parent_gas_limit < 2)
+            throw std::invalid_argument("parentGasUsed needs a parentGasLimit of at least 2");
+        base_fee = calculate_current_base_fee_eip1559(
+            parent_gas_used, parent_gas_limit, from_json<uint64_t>(j.at("parentBaseFee")));
     }
 
     std::vector<state::Withdrawal> withdrawals;
@@ -253,7 +259,9 @@ state::BlockInfo from_json<state::BlockInfo>(const json::json& j)
         for (const auto& withdrawal : *withdrawals_it)
         {
             withdrawals.push_back({from_json<qrvmc::address>(withdrawal.at("address")),
-                from_json<uint64_t>(withdrawal.at("amount"))});
+                from_json<uint64_t>(withdrawal.at("amount")),
+                from_json<uint64_t>(withdrawal.at("index")),
+                from_json<uint64_t>(withdrawal.at("validatorIndex"))});
         }
     }
 
@@ -273,17 +281,20 @@ state::BlockInfo from_json<state::BlockInfo>(const json::json& j)
 }
 
 /// Parses a state allocation: accounts keyed by address, each with nonce, balance, code
-/// and storage.
+/// and storage. As in go-qrl's GenesisAccount only the balance is required: an account
+/// without nonce, code or storage has a zero nonce, no code and no storage.
 template <>
 state::State from_json<state::State>(const json::json& j)
 {
     state::State o;
     for (const auto& [j_addr, j_acc] : j.items())
     {
+        const auto nonce_it = j_acc.find("nonce");
+        const auto code_it = j_acc.find("code");
         auto& acc = o.insert(from_json<address>(j_addr),
-            {.nonce = from_json<uint64_t>(j_acc.at("nonce")),
+            {.nonce = nonce_it != j_acc.end() ? from_json<uint64_t>(*nonce_it) : 0,
                 .balance = from_json<intx::uint256>(j_acc.at("balance")),
-                .code = from_json<bytes>(j_acc.at("code"))});
+                .code = code_it != j_acc.end() ? from_json<bytes>(*code_it) : bytes{}});
 
         if (const auto storage_it = j_acc.find("storage"); storage_it != j_acc.end())
         {
@@ -311,7 +322,10 @@ static void from_json_tx_common(const json::json& j, state::Transaction& o)
 {
     o.sender = from_json<qrvmc::address>(j.at("sender"));
 
-    if (const auto to_it = j.find("to"); to_it != j.end() && !to_it->get<std::string>().empty())
+    // A contract creation has no recipient: "to" is absent, empty or, as go-qrl writes a
+    // transaction, null.
+    if (const auto to_it = j.find("to");
+        to_it != j.end() && !to_it->is_null() && !to_it->get<std::string>().empty())
         o.to = from_json<qrvmc::address>(*to_it);
 
     o.kind = state::Transaction::Kind::eip1559;
@@ -327,7 +341,7 @@ state::Transaction from_json<state::Transaction>(const json::json& j)
     state::Transaction o;
     from_json_tx_common(j, o);
     if (const auto chain_id_it = j.find("chainId"); chain_id_it != j.end())
-        o.chain_id = from_json<uint8_t>(*chain_id_it);
+        o.chain_id = from_json<uint64_t>(*chain_id_it);
     o.data = from_json<bytes>(j.at("input"));
     o.gas_limit = from_json<int64_t>(j.at("gas"));
     o.value = from_json<intx::uint256>(j.at("value"));
@@ -414,7 +428,14 @@ static void from_json(const json::json& j, StateTransitionTest& o)
 
     o.multi_tx = j_t.at("transaction").get<TestMultiTransaction>();
 
-    o.block = from_json<state::BlockInfo>(j_t.at("env"));
+    // The environment of a state test has no block hashes in go-qrl: BLOCKHASH pushes the
+    // made-up hash of a block there, whatever the file says. The "blockHashes" that the
+    // environment of t8n has are left out before it is read, so that a state test gives the
+    // root go-qrl's gives.
+    auto j_env = j_t.at("env");
+    if (j_env.is_object())
+        j_env.erase("blockHashes");
+    o.block = from_json<state::BlockInfo>(j_env);
 
     if (const auto& info = j_t.at("_info"); info.contains("labels"))
     {

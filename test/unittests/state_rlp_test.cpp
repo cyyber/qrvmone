@@ -14,22 +14,32 @@ using namespace qrvmc::literals;
 using namespace intx;
 using namespace testing;
 
+/// The Keccak-512 hash of no bytes: the code hash of an account without code.
 static constexpr auto emptyBytesHash =
-    0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470_bytes64;
+    0x0eab42de4c3ceb9235fc91acffe746b29c29a8c366b7c60e4e67c466f36a4304c00fa9caf9d87976ba469bcbe06713b435f091ef2769fb160cdab33d3670680e_bytes64;
 
+/// The Keccak-512 hash of the RLP of an empty string: the root of an empty trie.
 static constexpr auto emptyMPTHash =
-    0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421_bytes64;
+    0xa088c353acbb4ba1d73c451acd04ce0c09dc20b5991305555c66d143aa763dc629084179101f69d2fef68731dd99c81a8357595303d53eace341a141df4cb52e_bytes64;
+
+/// A storage key that uses the upper half of its 64 bytes.
+static constexpr auto wide_key =
+    0x8000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f_bytes64;
 
 TEST(state_rlp, empty_bytes_hash)
 {
-    EXPECT_EQ(keccak256({}), emptyBytesHash);
+    EXPECT_EQ(keccak512({}), emptyBytesHash);
+
+    // A Keccak-256 hash is in the low half of the 64 bytes.
+    EXPECT_EQ(keccak256({}),
+        0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470_bytes64);
 }
 
 TEST(state_rlp, empty_mpt_hash)
 {
     const auto rlp_null = rlp::encode(0);
     EXPECT_EQ(rlp_null, bytes{0x80});
-    EXPECT_EQ(keccak256(rlp_null), emptyMPTHash);
+    EXPECT_EQ(keccak512(rlp_null), emptyMPTHash);
 }
 
 TEST(state_rlp, encode_string_short)
@@ -78,24 +88,19 @@ TEST(state_rlp, encode_vector)
 
 TEST(state_rlp, encode_account_with_balance)
 {
-    // After the 64-byte VM-word migration emptyMPTHash and emptyBytesHash
-    // are 64-byte qrvmc::bytes64 wrappers (32 zero bytes in the high half
-    // followed by the 32-byte keccak hash in the low half), so rlp::encode
-    // emits a 64-byte string (b8 40) instead of the pre-migration 32-byte
-    // form (a0). mpt_hash.cpp slices to the low 32 bytes when constructing
-    // account RLP for the trie root, so the spec-compliant account hash
-    // is unaffected — this test exercises rlp::encode for the bare bytes64
-    // wrapper.
+    // The account of go-qrl's state trie (types.StateAccount): nonce, balance, the 64-byte
+    // storage root and the 64-byte Keccak-512 code hash. These are the bytes go-qrl's RLP
+    // encoder gives for an account with a balance of 1 and nothing else.
     const auto expected =
         "f8 86"
         "80"
         "01"
         "b8 40"
-        "0000000000000000000000000000000000000000000000000000000000000000"
-        "56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421"
+        "a088c353acbb4ba1d73c451acd04ce0c09dc20b5991305555c66d143aa763dc6"
+        "29084179101f69d2fef68731dd99c81a8357595303d53eace341a141df4cb52e"
         "b8 40"
-        "0000000000000000000000000000000000000000000000000000000000000000"
-        "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"_hex;
+        "0eab42de4c3ceb9235fc91acffe746b29c29a8c366b7c60e4e67c466f36a4304"
+        "c00fa9caf9d87976ba469bcbe06713b435f091ef2769fb160cdab33d3670680e"_hex;
 
     const auto r = rlp::encode_tuple(uint64_t{0}, 1_u256, emptyMPTHash, emptyBytesHash);
     EXPECT_EQ(r, expected);
@@ -211,8 +216,9 @@ TEST(state_rlp, encode_uint64_custom)
 }
 
 // The transaction hashes below are keccak256 of go-qrl's wire encoding of the same
-// fields (cyyber/go-qrl d4f0d2e, core/types/tx_dynamic_fee.go: the type byte followed
-// by the RLP of DynamicFeeTx in struct order, with 32-byte access-list storage keys).
+// fields (cyyber/go-qrl 1f5248f, core/types/tx_dynamic_fee.go: the type byte followed
+// by the RLP of DynamicFeeTx in struct order, with 64-byte access-list storage keys).
+// A transaction hash is a Keccak-256 hash in go-qrl's 512-bit state format too.
 // These vectors carry Dilithium5-sized 4595-byte signatures, which go-qrl's wire
 // encoder passes through unchanged although its verifier would reject them.
 TEST(state_rlp, tx_to_rlp_eip1559)
@@ -299,12 +305,12 @@ TEST(state_rlp, tx_to_rlp_eip1559_with_non_empty_access_list)
     tx.chain_id = 1;
 
     EXPECT_EQ(keccak256(rlp::encode(tx)),
-        0xd45a11348178bb348bb34ae98f8e47d5b8ebacb96f58e04d36f12f40665b79bb_bytes64);
+        0x8caa865f3d6bddef6e60bb1e030be2b2e85d0f1e5d45ac91b29d73cc3d48ddf6_bytes64);
 }
 
 /// Pins the go-qrl field order and widths on a small transaction: 64-byte address,
-/// 32-byte access-list storage keys, the 3-byte descriptor, extraParams, then signature
-/// and public key last. Expected bytes are go-qrl's wire encoding (cyyber/go-qrl d4f0d2e).
+/// 64-byte access-list storage keys, the 3-byte descriptor, extraParams, then signature
+/// and public key last. Expected bytes are go-qrl's wire encoding (cyyber/go-qrl 1f5248f).
 TEST(state_rlp, tx_to_rlp_go_qrl_field_order)
 {
     state::Transaction tx{};
@@ -318,9 +324,7 @@ TEST(state_rlp, tx_to_rlp_go_qrl_field_order)
     tx.value = 3;
     tx.data = "deadbeef"_hex;
     tx.access_list = {
-        {"Q01"_address,
-            {0x01_bytes64,
-                0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff_bytes64}},
+        {"Q01"_address, {0x01_bytes64, wide_key}},
         {"Q03"_address, {}},
     };
     tx.descriptor = {0x01, 0x02, 0x03};
@@ -330,15 +334,16 @@ TEST(state_rlp, tx_to_rlp_go_qrl_field_order)
 
     const auto rlp_rep = rlp::encode(tx);
     EXPECT_EQ(rlp_rep,
-        "02f9012d0107020a82c350b8400000000000000000000000000000000000000000000000000000000000000000000000"
-        "00000000000000000000000000000000000000000000000000000000020384deadbeeff8cdf886b84000000000000000"
+        "02f901700107020a82c350b8400000000000000000000000000000000000000000000000000000000000000000000000"
+        "00000000000000000000000000000000000000000000000000000000020384deadbeeff9010ff8c8b840000000000000"
         "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "000000000000000001f842a00000000000000000000000000000000000000000000000000000000000000001a0ffffff"
-        "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff843b840000000000000000000000000000000"
-        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "03c08301020382040584aabbccdd82eeff"
+        "00000000000000000001f884b84000000000000000000000000000000000000000000000000000000000000000000000"
+        "000000000000000000000000000000000000000000000000000000000001b84080000000000000000000000000000000"
+        "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f"
+        "f843b8400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        "0000000000000000000000000000000000000003c08301020382040584aabbccdd82eeff"
         ""_hex);
-    EXPECT_EQ(keccak256(rlp_rep), 0x8dbb9486e4b155bd81199cb1a8efe1bcea65cc88e46b485b87031db10f167df3_bytes64);
+    EXPECT_EQ(keccak256(rlp_rep), 0x365f489ef92a96db3248c6847d166dd01d98942b76b98f1aa4d5465911c5bb4d_bytes64);
 }
 
 /// Same transaction with ML-DSA-87 sized signature (4627 bytes) and public key
@@ -357,9 +362,7 @@ TEST(state_rlp, tx_to_rlp_go_qrl_mldsa87_sizes)
     tx.value = 3;
     tx.data = "deadbeef"_hex;
     tx.access_list = {
-        {"Q01"_address,
-            {0x01_bytes64,
-                0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff_bytes64}},
+        {"Q01"_address, {0x01_bytes64, wide_key}},
         {"Q03"_address, {}},
     };
     tx.descriptor = {0x01, 0x02, 0x03};
@@ -367,5 +370,42 @@ TEST(state_rlp, tx_to_rlp_go_qrl_mldsa87_sizes)
     tx.signature = bytes(4627, uint8_t{0xab});
     tx.public_key = bytes(2592, uint8_t{0xcd});
 
-    EXPECT_EQ(keccak256(rlp::encode(tx)), 0x07ed41ec179253a44c264e3040ac663fb510f0f7c3e89aa2e05ad208bd034b64_bytes64);
+    EXPECT_EQ(keccak256(rlp::encode(tx)), 0xa4fa50898d1681b57ff185f4f2ef3e42a4440178581ce5829009ed0818e4ed63_bytes64);
+}
+
+TEST(state_rlp, withdrawal)
+{
+    // go-qrl's types.Withdrawal: index, validator index, 64-byte address and amount.
+    const state::Withdrawal withdrawal{
+        .recipient = "Q0102"_address,
+        .amount_in_gplanck = 0x2a,
+        .index = 0x0100,
+        .validator_index = 0,
+    };
+    EXPECT_EQ(rlp::encode(withdrawal),
+        "f8 47"
+        "820100"
+        "80"
+        "b8 40"
+        "0000000000000000000000000000000000000000000000000000000000000000"
+        "0000000000000000000000000000000000000000000000000000000000000102"
+        "2a"_hex);
+}
+
+TEST(state_rlp, receipt_cumulative_gas_used)
+{
+    // A receipt is its type and the RLP of status, cumulative gas used, logs bloom and logs:
+    // the gas the transaction used itself is not in it.
+    state::TransactionReceipt receipt{};
+    receipt.status = QRVMC_SUCCESS;
+    receipt.gas_used = 21000;
+    receipt.cumulative_gas_used = 0x0a0b0c;
+    const auto r = rlp::encode(receipt);
+    ASSERT_EQ(r.size(), 269);
+    EXPECT_EQ(hex({r.data(), 12}), "02f9010901830a0b0cb90100");
+    EXPECT_EQ(bytes_view(r).substr(12, 256), bytes(size_t{256}, uint8_t{0}));
+    EXPECT_EQ(r.back(), 0xc0);
+
+    receipt.status = QRVMC_REVERT;
+    EXPECT_EQ(hex({rlp::encode(receipt).data(), 12}), "02f9010980830a0b0cb90100");
 }

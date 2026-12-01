@@ -10,7 +10,11 @@
 #include <test/state/mpt_hash.hpp>
 #include <test/state/rlp.hpp>
 #include <test/state/state.hpp>
+#include <algorithm>
 #include <array>
+#include <limits>
+#include <span>
+#include <vector>
 
 using namespace qrvmone;
 using namespace qrvmone::state;
@@ -23,12 +27,12 @@ TEST(state_mpt_hash, empty)
 
 TEST(state_mpt_hash, single_account_v1)
 {
-    // Expected roots in this file were computed with go-qrl's trie package
-    // (cyyber/go-qrl d4f0d2e): both tries are keyed by the 32-byte keccak256
-    // digest, the account key hashing the 64-byte address and the storage key
-    // hashing the 32-byte slot key.
+    // Expected roots in this file were computed with go-qrl's own packages
+    // (cyyber/go-qrl 1f5248f), in its 512-bit state format: the tries have Keccak-512
+    // node hashes, the state trie is keyed by the Keccak-512 hash of the 64-byte address
+    // and the storage trie by the Keccak-512 hash of the 64-byte slot key.
     constexpr auto expected =
-        0x775e436557ce3242daddeaf6cba9ba8016cdbb91a94b53716a0ec5a31aaf9e7a_bytes64;
+        0x25c6a8a8f9c33881bb3162f0679e6bb3ed8d03c6b5c50daf0a5e2294eb404a46156f6d0aba36c415e1e9dc7ee66361c9237db2f4cbd03b7bb7e652b7f910d057_bytes64;
 
     Account acc;
     acc.balance = 1_u256;
@@ -43,7 +47,7 @@ TEST(state_mpt_hash, two_accounts)
 
     accounts["Q00"_address] = Account{};
     EXPECT_EQ(mpt_hash(accounts),
-        0x8349f6f7416b3e0a1527419392fb6536b410688d3aab5eedc7daa0ed0eb4ad7c_bytes64);
+        0xba46700a9e80888ce18b90e4b1a51d8d70bd16dad9184cba2ce16232ba03582e18e7ec8a92ee78abe150cd76d58613c3d3bfbd4d8e456ad9fcb8a1a43a4c6c1f_bytes64);
 
     Account acc2;
     acc2.nonce = 1;
@@ -53,7 +57,7 @@ TEST(state_mpt_hash, two_accounts)
     acc2.storage[0x02_bytes64] = {0xfd_bytes64};
     accounts["Q01"_address] = acc2;
     EXPECT_EQ(mpt_hash(accounts),
-        0x44a6d9eea980534e8f3887485b4342ba06ab6874602a42713b0c7e8accc64ff5_bytes64);
+        0xa5b9790557663b0e6ba84be2fc63ff9787dd2a7cd5fa02e9533241d8c77d8696930fdb52796e2289f6bf155c959b90ea51590e45802a21a9c4c6b00367a0bfb8_bytes64);
 }
 
 TEST(state_mpt_hash, deleted_storage)
@@ -64,7 +68,30 @@ TEST(state_mpt_hash, deleted_storage)
     acc.storage[0x03_bytes64] = {};
     const std::unordered_map<address, Account> accounts{{"Q07"_address, acc}};
     EXPECT_EQ(mpt_hash(accounts),
-        0xfd0b8885171ecdf87cc32d79fe053fed54041846f97dd4c9a6b454f33f895ffc_bytes64);
+        0xadfc1b877f6282564a2a6c609eb2a3b57d6bf89c9400072701f755bb8f1e9b3fa6b700ab76a961c8245cfe3401d23affeda6a119a415c0e76b320f9ebb045814_bytes64);
+}
+
+TEST(state_mpt_hash, storage_above_256_bits)
+{
+    // A storage key is 64 bytes and so is a value: the slot 2**256 is not the slot 1, and
+    // the value 2**504 is kept whole.
+    bytes64 key_2_256;
+    key_2_256.bytes[31] = 0x01;
+    bytes64 key_max;
+    std::fill(std::begin(key_max.bytes), std::end(key_max.bytes), uint8_t{0xff});
+    bytes64 value_2_504;
+    value_2_504.bytes[0] = 0x01;
+
+    Account acc;
+    acc.nonce = 1;
+    acc.balance = 5_u256;
+    acc.code = {0x00};
+    acc.storage[0x01_bytes64] = {0xfe_bytes64};
+    acc.storage[key_2_256] = {0xfd_bytes64};
+    acc.storage[key_max] = {value_2_504};
+    const std::unordered_map<address, Account> accounts{{"Q01"_address, acc}};
+    EXPECT_EQ(mpt_hash(accounts),
+        0xf14550f92dc46e596600191f8f0df2a44d177ec89153430ae5b08115b0158d8db1fdf7b747051e2eeb86363eadae78a88c46d87ff31c83a18dbf5a81c954caf2_bytes64);
 }
 
 TEST(state_mpt_hash, one_transactions)
@@ -109,20 +136,26 @@ TEST(state_mpt_hash, one_transactions)
     tx.chain_id = 11155111;
 
     // Root of go-qrl's transactions trie over the wire encoding of this transaction
-    // (cyyber/go-qrl d4f0d2e); the vector's 4595-byte signature is encoded as given.
+    // (cyyber/go-qrl 1f5248f); the vector's 4595-byte signature is encoded as given.
     const auto tx_root = mpt_hash(std::array{tx});
-    EXPECT_EQ(tx_root, 0x927ecabb9f18a8c2c91d968589c6cf5b31b85cf541da34700c374ba06429f976_bytes64);
+    EXPECT_EQ(tx_root,
+        0xe47c975fa0af301d3b895d58b075cd00cf20c6b680ab7c1cdb3612b1c31509899757ec9cce2fa84d928a8a008ad60623ea5f1d88df2c95bad4991531278208ae_bytes64);
 }
 
-TEST(state_mpt_hash, one_transaction_with_access_list_go_qrl)
+namespace
 {
-    // ML-DSA-87 sized signature and public key with an access list, a descriptor and
-    // extra params. Expected root from go-qrl's types.DeriveSha, which equals its trie
-    // over the wire encoding for these widths (cyyber/go-qrl d4f0d2e).
+/// A storage key that uses the upper half of its 64 bytes.
+constexpr auto wide_key =
+    0x8000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f_bytes64;
+
+/// A transaction with ML-DSA-87 sized signature and public key, an access list, a
+/// descriptor and extra params.
+Transaction go_qrl_transaction(uint64_t nonce, std::vector<bytes64> storage_keys)
+{
     Transaction tx{};
     tx.kind = Transaction::Kind::eip1559;
     tx.chain_id = 1;
-    tx.nonce = 8;
+    tx.nonce = nonce;
     tx.max_priority_gas_price = 2;
     tx.max_gas_price = 10;
     tx.gas_limit = 50000;
@@ -130,18 +163,43 @@ TEST(state_mpt_hash, one_transaction_with_access_list_go_qrl)
     tx.value = 3;
     tx.data = "deadbeef"_hex;
     tx.access_list = {
-        {"Q01"_address,
-            {0x01_bytes64,
-                0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff_bytes64}},
+        {"Q01"_address, std::move(storage_keys)},
         {"Q03"_address, {}},
     };
     tx.descriptor = {0x01, 0x02, 0x03};
     tx.extra_params = "0405"_hex;
     tx.signature = bytes(4627, uint8_t{0xab});
     tx.public_key = bytes(2592, uint8_t{0xcd});
+    return tx;
+}
+}  // namespace
 
-    EXPECT_EQ(mpt_hash(std::array{tx}),
-        0x90de97c1d04fd05d825004d07e35c6b09b9fc5e8ee9a6b5b6a83746c47cb2844_bytes64);
+TEST(state_mpt_hash, one_transaction_with_access_list_go_qrl)
+{
+    // Expected roots from go-qrl's types.DeriveSha, which equals its trie over the wire
+    // encoding for these widths (cyyber/go-qrl 1f5248f). The storage keys of the access
+    // list are 64 bytes in the encoding, also the ones that fit in 32.
+    EXPECT_EQ(mpt_hash(std::array{go_qrl_transaction(8,
+                  {0x01_bytes64,
+                      0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff_bytes64})}),
+        0x4618f065d032f0830de1d9621afdb0866e87110490e7cca76cc6556aa1cdb240dfc40cee89d2d75a05e4e3011a8ba4ac20a21a1e9ed445eabffe969873eda0fa_bytes64);
+    EXPECT_EQ(mpt_hash(std::array{go_qrl_transaction(8, {0x01_bytes64, wide_key})}),
+        0x3f33bfb948e02a3039b55f8b30906cfb682228b608c45f71c51b4ce5966faff2075e0a9fbb2123369d572b51c03ca8542d4714cf40168ce2c797e95eb82660ca_bytes64);
+}
+
+TEST(state_mpt_hash, two_transactions)
+{
+    // The keys of the trie are the RLP of the index: 0x80 for the first transaction and
+    // 0x01 for the second.
+    EXPECT_EQ(mpt_hash(std::array{go_qrl_transaction(8, {0x01_bytes64, wide_key}),
+                  go_qrl_transaction(9, {})}),
+        0x8745b974c31b806dba011bd67c228851c9b8142a1b6e66198a1cd8f500440f0c93d217edb5fed68f48c85f2c695016c2cf6f44945b0e8bc82de554255a0d6ee0_bytes64);
+}
+
+TEST(state_mpt_hash, no_transactions)
+{
+    EXPECT_EQ(mpt_hash(std::span<const Transaction>{}), emptyMPTHash);
+    EXPECT_EQ(mpt_hash(std::span<const TransactionReceipt>{}), emptyMPTHash);
 }
 
 TEST(state_mpt_hash, eip1559_receipt_three_logs_no_logs)
@@ -176,17 +234,68 @@ TEST(state_mpt_hash, eip1559_receipt_three_logs_no_logs)
 
     receipt0.logs = {l0, l1, l2};
     receipt0.logs_bloom_filter = compute_bloom_filter(receipt0.logs);
+    receipt0.cumulative_gas_used = receipt0.gas_used;
 
     TransactionReceipt receipt1{};
     receipt1.kind = qrvmone::state::Transaction::Kind::eip1559;
     receipt1.status = QRVMC_SUCCESS;
     receipt1.gas_used = 0x2cd9b;
     receipt1.logs_bloom_filter = compute_bloom_filter(receipt1.logs);
+    // A receipt commits to the gas used in the block up to its transaction.
+    receipt1.cumulative_gas_used = receipt0.gas_used + receipt1.gas_used;
 
-    // TODO(go-qrl): regression baseline regenerated after the bloom-filter
-    // digest-offset fix (bloom now reads the keccak digest from the low 32
-    // bytes of the 64-byte hash256). This value is self-derived from qrvmone
-    // and must be cross-checked against the go-qrl reference receipts root.
+    // The receipts root of go-qrl (types.DeriveSha) for the same two receipts, whose
+    // bloom filters are go-qrl's types.CreateBloom of the logs.
     EXPECT_EQ(mpt_hash(std::array{receipt0, receipt1}),
-        0x514ec429aa30f695d7291dda0ad02015385e04f0647ab0eec46d86609ab897f6_bytes64);
+        0xe14b2f2d03558b7531d19a6e08e268929e26e02bcf846ed749bfdc2ceb7e47fc340b1981ddf5c8613375f3caf7baf6a5b7a8ddf26149b4db6c096fd593968e15_bytes64);
+
+    // The gas a transaction used on its own is not in the receipt.
+    receipt1.gas_used = 1;
+    EXPECT_EQ(mpt_hash(std::array{receipt0, receipt1}),
+        0xe14b2f2d03558b7531d19a6e08e268929e26e02bcf846ed749bfdc2ceb7e47fc340b1981ddf5c8613375f3caf7baf6a5b7a8ddf26149b4db6c096fd593968e15_bytes64);
+}
+
+TEST(state_mpt_hash, receipt_of_failed_transaction)
+{
+    // The status of a failed transaction is the empty string in the receipt, and 0x01 for
+    // one that succeeded.
+    TransactionReceipt receipt0{};
+    receipt0.status = QRVMC_REVERT;
+    receipt0.gas_used = 21000;
+    receipt0.cumulative_gas_used = 21000;
+
+    TransactionReceipt receipt1{};
+    receipt1.status = QRVMC_SUCCESS;
+    receipt1.gas_used = 21000;
+    receipt1.cumulative_gas_used = 42000;
+
+    EXPECT_EQ(mpt_hash(std::array{receipt0, receipt1}),
+        0x19b60199e0af8cab7571ae55acbb0c264e4c999acc6b726681bf6910c3a38bf894347a6e9449c2fbad62a1fa4c8ee432bc0551d4b301a21a45ad8acc8a0c07e5_bytes64);
+}
+
+TEST(state_mpt_hash, withdrawals)
+{
+    EXPECT_EQ(mpt_hash(std::span<const Withdrawal>{}), emptyMPTHash);
+
+    // The withdrawal of go-qrl's cmd/qrvm/testdata/26 and its withdrawals root there.
+    const Withdrawal w0{
+        .recipient = "Q0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a94f5374fce5edbc8e2a8697c15331677e6ebf0b"_address,
+        .amount_in_gplanck = 0x2a,
+        .index = 0x42,
+        .validator_index = 0x42,
+    };
+    EXPECT_EQ(mpt_hash(std::array{w0}),
+        0x73c219bca3020da68c49b8586328df732c5b6956c7ca12aec6d1f7c5f1216c1a1ae206fcf3d7cb05311794c9be5472a7f4e3673e47960554fa391fd9a3b65aae_bytes64);
+
+    // The root go-qrl's types.DeriveSha gives for three withdrawals, with the lowest and
+    // the highest values of the fields.
+    address max_address;
+    std::fill(std::begin(max_address.bytes), std::end(max_address.bytes), uint8_t{0xff});
+    constexpr auto max = std::numeric_limits<uint64_t>::max();
+    const Withdrawal w1{
+        .recipient = "Q01"_address, .amount_in_gplanck = 0, .index = 0x43, .validator_index = 7};
+    const Withdrawal w2{
+        .recipient = max_address, .amount_in_gplanck = max, .index = max, .validator_index = max};
+    EXPECT_EQ(mpt_hash(std::array{w0, w1, w2}),
+        0x5e839a5c96c3f908232eefb6dff1888ab1a575cddacfec905a402a1f384dc5dd67c7212b770ac0546d7eea6da9e8aad682dd9b30c995911659d49166765d6335_bytes64);
 }

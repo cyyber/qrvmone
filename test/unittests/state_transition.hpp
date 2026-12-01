@@ -46,6 +46,10 @@ protected:
         qrvmc_status_code status = QRVMC_SUCCESS;
         std::optional<int64_t> gas_used;
 
+        /// The block the transaction is to ask the hash of, with BLOCKHASH, without the block
+        /// environment having it: none by default.
+        std::optional<int64_t> missing_block_hash;
+
         std::unordered_map<address, ExpectedAccount> post;
     };
 
