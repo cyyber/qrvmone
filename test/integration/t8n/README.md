@@ -49,11 +49,12 @@ For `blockhash`, `exp.json` keeps the body as well.
 go-qrl has fixtures of its own `t8n` tests in `cmd/qrvm/testdata`, with the
 transactions of some of them in their signed form. To run them on
 `qrvmone-t8n` too, configure with the path of that directory in a go-qrl
-checkout:
+checkout, build the tool and run the tests:
 
 ```bash
 cmake -S . -B build -DQRVMONE_TESTING=ON \
     -DQRVMONE_GO_QRL_T8N_TESTDATA=/path/to/go-qrl/cmd/qrvm/testdata
+cmake --build build --target qrvmone-t8n
 (cd build && ctest -R integration/t8n)
 ```
 
