@@ -173,8 +173,8 @@ padded on the left, as in go-qrl; one of an access list is `0x` and exactly 128
 hex characters. The roots are go-qrl's as well. The state, storage,
 transaction, receipt and withdrawal tries have Keccak-512 node hashes, and the
 state and storage tries are keyed by the Keccak-512 hash of the address and of
-the storage key. A transaction hash, the hash of the logs and the bits of the
-logs bloom are Keccak-256, as in go-qrl.
+the storage key. A transaction hash is a 64-byte Keccak-512 hash too. The hash
+of the logs and the bits of the logs bloom are Keccak-256, as in go-qrl.
 
 `qrvmone-t8n` writes the result go-qrl's `t8n` (`qrvm t8n`) writes for the same
 allocation, environment and transactions, with the same fields, and its

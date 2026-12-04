@@ -42,7 +42,7 @@ and this project adheres to [Semantic Versioning].
 - Integration tests of `qrvmone-t8n` in `test/integration/t8n`. Each runs the
   tool on a fixture and requires the result and the allocation go-qrl's `t8n`
   wrote for the same input
-  ([cyyber/go-qrl@1f5248f](https://github.com/cyyber/go-qrl/commit/1f5248f)).
+  ([cyyber/go-qrl@da7c050](https://github.com/cyyber/go-qrl/commit/da7c050)).
   The fixtures are a block with storage above 2^256, logs, a revert, a
   contract creation, an access list and withdrawals, a block with rejected
   transactions, and `BLOCKHASH` with and without the hash of the block. They
@@ -71,9 +71,14 @@ and this project adheres to [Semantic Versioning].
   in `--output.alloc`. A storage key of an access list is `0x` and exactly 128
   hex characters, as go-qrl's `common.Hash512`, and is encoded as 64 bytes in
   the transaction. The 64 hex characters of before are an error.
-- `qrvmone-t8n` prints the transaction hashes and the `logsHash` as 32 bytes,
-  which is what a Keccak-256 hash is in go-qrl. They had 32 zero bytes in
-  front.
+- `qrvmone-t8n` hashes a transaction with Keccak-512, as go-qrl does since
+  [cyyber/go-qrl@da7c050](https://github.com/cyyber/go-qrl/commit/da7c050).
+  The `transactionHash` of a receipt and of a log and the `hash` of a rejected
+  transaction are 64 bytes, and so is the `hash` a transaction of
+  `--input.txs` may come with, which is checked. It was a Keccak-256 hash,
+  printed with 32 zero bytes in front.
+- `qrvmone-t8n` prints the `logsHash` as 32 bytes, which is what a Keccak-256
+  hash is in go-qrl. It had 32 zero bytes in front.
 - `qrvmone-t8n` takes 1 for `--state.chainid` when it is not given, as go-qrl's
   `t8n` does. It took 0, which gave every transaction another hash than in
   go-qrl. `CHAINID` pushes that chain id: the state test host pushed 1 whatever
