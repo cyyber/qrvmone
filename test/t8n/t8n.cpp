@@ -180,11 +180,10 @@ int main(int argc, const char* argv[])
 
                     auto res = state::transition(state, block, tx, rev, vm);
 
-                    // The transaction hash is a Keccak-256 hash, also in go-qrl: 32 bytes,
-                    // which keccak256() gives in the low half of a 64-byte word.
+                    // The transaction hash is a Keccak-512 hash, as in go-qrl: 64 bytes.
                     const auto tx_rlp = rlp::encode(tx);
-                    const auto computed_tx_hash = keccak256(tx_rlp);
-                    const auto computed_tx_hash_hex = hex0x(low_half(computed_tx_hash));
+                    const auto computed_tx_hash = keccak512(tx_rlp);
+                    const auto computed_tx_hash_hex = hex0x(computed_tx_hash);
 
                     // In a list a typed transaction is a byte string: its type and its RLP.
                     body_content += rlp::encode(bytes_view{tx_rlp});
