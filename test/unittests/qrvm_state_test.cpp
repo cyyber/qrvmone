@@ -88,6 +88,21 @@ TEST_P(qrvm, tx_context)
     EXPECT_EQ(result.output_data[1], 0xdd);
 }
 
+TEST_P(qrvm, prevrandao)
+{
+    // go-qrl's prevRandao is 64 bytes, as its hashes are: PREVRANDAO pushes all of them, so the
+    // value of the Host has bits above 2^256 and the code returns the whole word.
+    rev = QRVMC_ZOND;
+    host.tx_context.block_prev_randao =
+        0x1c10e5f40aa5f30044cc79345ec210639b5eeb322f5be3aa98fd9c943dd2423ac4aafb3441fbdf9e778316626b25eec7ec8c47b7838093a9bfb27936cfdbcddf_bytes64;
+
+    execute(bytecode{} + OP_PREVRANDAO + mstore(0) + ret(0, 64));
+    EXPECT_EQ(result.status_code, QRVMC_SUCCESS);
+    EXPECT_EQ(bytes_view(result.output_data, result.output_size),
+        bytes_view(host.tx_context.block_prev_randao.bytes,
+            sizeof(host.tx_context.block_prev_randao.bytes)));
+}
+
 TEST_P(qrvm, balance)
 {
     host.accounts[msg.recipient].set_balance(0x0504030201);
