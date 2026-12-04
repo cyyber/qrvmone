@@ -50,6 +50,9 @@ add_t8n_test(blockhash
 add_t8n_test(blockhash_missing
     ${DIR}/blockhash/alloc.json ${DIR}/blockhash/env_missing.json ${DIR}/blockhash/signed_txs.json
     EXPECT_EXIT_CODE 4)
+add_t8n_test(prevrandao
+    ${DIR}/prevrandao/alloc.json ${DIR}/prevrandao/env.json ${DIR}/prevrandao/signed_txs.json
+    EXPECTED ${DIR}/prevrandao/exp.json)
 
 # The fixtures of go-qrl's own t8n tests, read from a checkout of go-qrl.
 set(QRVMONE_GO_QRL_T8N_TESTDATA "" CACHE PATH

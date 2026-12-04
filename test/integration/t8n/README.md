@@ -12,12 +12,17 @@ The tests need CMake 3.19 or newer. They are left out with an older one.
 
 The expected outputs are from go-qrl at
 [cyyber/go-qrl@da7c050](https://github.com/cyyber/go-qrl/commit/da7c050).
+Those of `prevrandao` are from
+[cyyber/go-qrl@706988a](https://github.com/cyyber/go-qrl/commit/706988a), in
+which `prevRandao` is 64 bytes: the one at `da7c050` does not read a
+`currentRandom` above 2^256.
 
 | Fixture | What it covers |
 |---|---|
 | `block` | A block of eight transactions and three withdrawals. A storage slot above 2^256 is written by three transactions in a row, so each finds it cold and with the value of the one before as its original value. There are logs with 64-byte topics, a transaction that reverts, a contract creation, an access list with 64-byte storage keys, a refund, and a withdrawal of nothing to an address without an account. The base fee comes from the parent block. |
 | `rejected` | Seven transactions, five of which both tools reject: for the balance, the fee cap, the tip, the gas limit of the block and the intrinsic gas. The environment has `parentBaseFee` alone and the accounts have no `code`. |
 | `blockhash` | `BLOCKHASH` of a block the environment has the hash of. The body go-qrl writes is compared too. With `env_missing.json` the environment has no hash of that block and both tools exit with code 4. |
+| `prevrandao` | `PREVRANDAO` of an environment whose `currentRandom` is above 2^256. go-qrl's `prevRandao` is 64 bytes and the contract stores all of them. |
 
 A fixture has these files:
 
