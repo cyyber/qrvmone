@@ -77,6 +77,12 @@ and this project adheres to [Semantic Versioning].
   transaction are 64 bytes, and so is the `hash` a transaction of
   `--input.txs` may come with, which is checked. It was a Keccak-256 hash,
   printed with 32 zero bytes in front.
+- `qrvmone-statetest` and `qrvmone-t8n` take the three bits a log address or
+  a topic sets in the logs bloom from its Keccak-512 hash, as go-qrl does.
+  They were taken from its Keccak-256 hash. The `logsBloom` of a receipt and
+  of the result change with it, and so does the receipts root, which commits
+  to the bloom of every receipt. The filter is still 2048 bits, and the hash
+  of the logs is still Keccak-256.
 - `qrvmone-t8n` prints the `logsHash` as 32 bytes, which is what a Keccak-256
   hash is in go-qrl. It had 32 zero bytes in front.
 - `qrvmone-t8n` takes 1 for `--state.chainid` when it is not given, as go-qrl's
