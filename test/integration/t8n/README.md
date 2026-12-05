@@ -16,6 +16,9 @@ Those of `prevrandao` are from
 [cyyber/go-qrl@706988a](https://github.com/cyyber/go-qrl/commit/706988a), in
 which `prevRandao` is 64 bytes: the one at `da7c050` does not read a
 `currentRandom` above 2^256.
+The logs bloom and the receipts root of `block` are from a go-qrl that takes
+the bits of the bloom from Keccak-512 hashes, which those two commits do not
+do yet.
 
 | Fixture | What it covers |
 |---|---|

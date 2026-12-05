@@ -247,12 +247,12 @@ TEST(state_mpt_hash, eip1559_receipt_three_logs_no_logs)
     // The receipts root of go-qrl (types.DeriveSha) for the same two receipts, whose
     // bloom filters are go-qrl's types.CreateBloom of the logs.
     EXPECT_EQ(mpt_hash(std::array{receipt0, receipt1}),
-        0xe14b2f2d03558b7531d19a6e08e268929e26e02bcf846ed749bfdc2ceb7e47fc340b1981ddf5c8613375f3caf7baf6a5b7a8ddf26149b4db6c096fd593968e15_bytes64);
+        0x271dbc8e8aea9aade9408d63cc11f07fc9f1e26709f19cab22735006ccd3ca12658fbd46a2cb95499bd6ce2f9ce66ae119fd8083509356a20f418ee102f29170_bytes64);
 
     // The gas a transaction used on its own is not in the receipt.
     receipt1.gas_used = 1;
     EXPECT_EQ(mpt_hash(std::array{receipt0, receipt1}),
-        0xe14b2f2d03558b7531d19a6e08e268929e26e02bcf846ed749bfdc2ceb7e47fc340b1981ddf5c8613375f3caf7baf6a5b7a8ddf26149b4db6c096fd593968e15_bytes64);
+        0x271dbc8e8aea9aade9408d63cc11f07fc9f1e26709f19cab22735006ccd3ca12658fbd46a2cb95499bd6ce2f9ce66ae119fd8083509356a20f418ee102f29170_bytes64);
 }
 
 TEST(state_mpt_hash, receipt_of_failed_transaction)
