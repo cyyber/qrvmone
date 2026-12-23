@@ -20,7 +20,7 @@ constexpr auto warm_account_access_cost = 100;
 constexpr auto cold_account_access_cost = 2600;
 }  // namespace
 
-// go-qrl has the addresses of its precompiles (vm.ActivePrecompiles(): 0x01 to 0x07)
+// go-qrl has the addresses of its precompiles (vm.ActivePrecompiles(): 0x01 to 0x08)
 // in the access list of every transaction, and no other address but the ones
 // of the transaction itself.
 
@@ -35,7 +35,7 @@ TEST_F(state_transition, first_precompile_is_warm)
 TEST_F(state_transition, last_precompile_is_warm)
 {
     tx.to = To;
-    pre.insert(*tx.to, {.code = push(0x07) + OP_BALANCE});
+    pre.insert(*tx.to, {.code = push(0x08) + OP_BALANCE});
     expect.gas_used = balance_tx_gas_used(warm_account_access_cost);
     expect.post[*tx.to].exists = true;
 }
@@ -43,15 +43,15 @@ TEST_F(state_transition, last_precompile_is_warm)
 TEST_F(state_transition, address_after_precompiles_is_cold)
 {
     tx.to = To;
-    pre.insert(*tx.to, {.code = push(0x08) + OP_BALANCE});
+    pre.insert(*tx.to, {.code = push(0x09) + OP_BALANCE});
     expect.gas_used = balance_tx_gas_used(cold_account_access_cost);
     expect.post[*tx.to].exists = true;
 }
 
-TEST_F(state_transition, address_0x09_is_cold)
+TEST_F(state_transition, address_0x0a_is_cold)
 {
     tx.to = To;
-    pre.insert(*tx.to, {.code = push(0x09) + OP_BALANCE});
+    pre.insert(*tx.to, {.code = push(0x0a) + OP_BALANCE});
     expect.gas_used = balance_tx_gas_used(cold_account_access_cost);
     expect.post[*tx.to].exists = true;
 }

@@ -357,8 +357,8 @@ qrvmc_access_status Host::access_account(const address& addr) noexcept
 
     // Overwrite status for precompiled contracts: they are always warm.
     // These are the addresses go-qrl puts in the access list of every transaction:
-    // the ones of its precompiles, Q01 to Q07.
-    if (status == QRVMC_ACCESS_COLD && addr >= "Q01"_address && addr <= "Q07"_address)
+    // the ones of its precompiles, Q01 to Q08.
+    if (status == QRVMC_ACCESS_COLD && addr >= "Q01"_address && addr <= "Q08"_address)
         return QRVMC_ACCESS_WARM;
 
     return status;

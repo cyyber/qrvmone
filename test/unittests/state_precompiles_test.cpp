@@ -14,8 +14,14 @@ using namespace qrvmone;
 
 namespace
 {
+constexpr uint8_t depositroot_id = 0x01;
+constexpr uint8_t sha256_id = 0x02;
+constexpr uint8_t mldsa87_verify_id = 0x03;
 constexpr uint8_t identity_id = 0x04;
 constexpr uint8_t expmod_id = 0x05;
+constexpr uint8_t shake256_id = 0x06;
+constexpr uint8_t xmss_verify_id = 0x07;
+constexpr uint8_t sha512_id = 0x08;
 
 /// More gas than any accepted expmod input costs.
 constexpr int64_t plenty_of_gas = 30'000'000'000;
@@ -208,7 +214,7 @@ TEST_F(state_precompiles, identity)
     for (size_t i = 0; i < input.size(); ++i)
         input[i] = static_cast<uint8_t>(i);
 
-    const auto gas_cost = 15 + 3 * 10;  // 300 bytes is 10 words.
+    const auto gas_cost = 15 + 3 * 5;  // 300 bytes is 5 words of 64 bytes.
     expect_gas_cost(identity_id, input, gas_cost);
 
     const auto r = call(identity_id, input, gas_cost + 7);
@@ -228,9 +234,66 @@ TEST_F(state_precompiles, not_a_precompile)
 {
     EXPECT_FALSE(call(0x00, {}, plenty_of_gas).has_value());
 
-    // Within the range of the precompile ids, but not assigned.
+    // The first address after the precompiles.
     EXPECT_FALSE(call(0x09, {}, plenty_of_gas).has_value());
 
     EXPECT_FALSE(call(0x0a, {}, plenty_of_gas).has_value());
     EXPECT_FALSE(call(0xff, {}, plenty_of_gas).has_value());
+}
+
+// The expected gas costs below are the ones RequiredGas of go-qrl's precompiles
+// (vm.PrecompiledContractsZond, cyyber/go-qrl 2262b29) returns for the same inputs.
+// A word of input is 64 bytes.
+
+TEST_F(state_precompiles, fixed_gas_costs)
+{
+    for (const auto& input : {bytes{}, bytes(64, 0), bytes(300, 0)})
+    {
+        expect_gas_cost(depositroot_id, input, 18000);
+        expect_gas_cost(mldsa87_verify_id, input, 125000);
+    }
+}
+
+TEST_F(state_precompiles, hash_gas_costs)
+{
+    expect_gas_cost(sha256_id, {}, 60);
+    expect_gas_cost(sha256_id, bytes(64, 0), 72);
+    expect_gas_cost(sha256_id, bytes(65, 0), 84);
+    expect_gas_cost(sha256_id, bytes(300, 0), 120);
+
+    expect_gas_cost(shake256_id, {}, 240);
+    expect_gas_cost(shake256_id, bytes(64, 0), 288);
+    expect_gas_cost(shake256_id, bytes(65, 0), 336);
+    expect_gas_cost(shake256_id, bytes(300, 0), 480);
+
+    expect_gas_cost(sha512_id, {}, 60);
+    expect_gas_cost(sha512_id, bytes(64, 0), 72);
+    expect_gas_cost(sha512_id, bytes(65, 0), 84);
+    expect_gas_cost(sha512_id, bytes(300, 0), 120);
+}
+
+TEST_F(state_precompiles, identity_gas_cost_per_64_byte_word)
+{
+    expect_gas_cost(identity_id, bytes(64, 0), 18);
+    expect_gas_cost(identity_id, bytes(65, 0), 21);
+}
+
+TEST_F(state_precompiles, xmss_verify_gas_cost)
+{
+    // No key descriptor and no length prefix: the maximum tree height and an empty message.
+    expect_gas_cost(xmss_verify_id, {}, 326388);
+    expect_gas_cost(xmss_verify_id, bytes(3, 0), 326388);
+
+    // A message of 100 bytes and a key descriptor with tree height 4.
+    auto input = bytes(4 + 100 + 500 + 67, 0);
+    input[3] = 100;
+    input[input.size() - 67 + 1] = 0x02;
+    expect_gas_cost(xmss_verify_id, input, 316428);
+
+    // The declared message length is capped by the input, here at the 67 bytes after
+    // the prefix. The descriptor asks for the maximum tree height, 30.
+    auto capped = bytes(4 + 67, 0);
+    capped[0] = capped[1] = capped[2] = capped[3] = 0xff;
+    capped[capped.size() - 67 + 1] = 0x0f;
+    expect_gas_cost(xmss_verify_id, capped, 326412);
 }
