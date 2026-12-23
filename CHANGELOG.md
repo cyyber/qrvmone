@@ -148,7 +148,7 @@ and this project adheres to [Semantic Versioning].
   headers: the QRVMC ABI version is still 3, so the loader does not reject one
   built against QRVMC 3.0.0, whose interface table ends before the two
   methods. The update also brings the `MockedHost` that `qrvmone-conformance`
-  runs on to the always-warm addresses of go-qrl, `0x01` to `0x07`, and
+  runs on to the always-warm addresses of go-qrl, `0x01` to `0x08`, and
   `MCOPY`, `CLZ` and `KECCAK512` to the instruction tables of QRVMC, which
   the unit tests compare with the ones of qrvmone.
 - The `expmod` precompile (`0x05`) of the state test host is priced by
@@ -189,13 +189,26 @@ and this project adheres to [Semantic Versioning].
   address. It had been one entry short since the precompile at `0x03` was
   removed, so every address from `0x03` up got the pricing and execution of
   the next one (`0x04` was charged as `expmod`, `0x05` as `ecadd`) and a call
-  to `0x08` or `0x09` went through a null table entry. Addresses below the
-  precompile boundary without a precompile (`0x03`, `0x09`) are now ordinary
-  accounts.
+  to `0x08` or `0x09` went through a null table entry.
+- The precompiles of the state test host are the ones of go-qrl
+  (`vm.PrecompiledContractsZond`), with its gas costs and output sizes:
+  `depositroot` (`0x01`), `sha256` (`0x02`), `mldsa87Verify` (`0x03`),
+  `identity` (`0x04`), `expmod` (`0x05`), `shake256` (`0x06`), `xmssVerify`
+  (`0x07`) and `sha512` (`0x08`), which go-qrl has since
+  [cyyber/go-qrl@2262b29](https://github.com/cyyber/go-qrl/commit/2262b29).
+  The host had `ecadd`, `ecmul` and `ecpairing` at `0x06` to `0x08` and
+  nothing at `0x03`. `depositroot` costs 18000 gas, not 19992, and returns
+  the 64-byte root go-qrl computes since the same commit. The input of
+  `sha256` and `identity` is priced per 64-byte word, as in go-qrl, not per
+  32 bytes. Only `identity` is executed: a call to another precompile is
+  charged and then fails, as before.
+  The recorded results in `test/state/precompiles_stub.json` are cut down to
+  the two precompiles that are the same as before, `sha256` and `expmod`:
+  the others were results of the precompiles the addresses used to have.
 - The state test host reports as always warm the addresses go-qrl puts in the
   access list of every transaction, the ones of its precompiles, `0x01` to
-  `0x07`. It did so for `0x08` and `0x09` too, where go-qrl has no precompile,
-  which made the first access to either 2500 gas cheaper than in go-qrl.
+  `0x08`. It did so for `0x09` too, where go-qrl has no precompile, which
+  made the first access to it 2500 gas cheaper than in go-qrl.
 - `qrvmone-conformance` starts every vector with the coinbase, the zero
   address there, already warm, as go-qrl's runner does: go-qrl puts the
   coinbase in the access list of every transaction. The first access to the

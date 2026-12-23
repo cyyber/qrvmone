@@ -10,17 +10,19 @@
 namespace qrvmone::state
 {
 /// The total number of known precompiles ids, including 0.
-inline constexpr std::size_t NumPrecompiles = 10;
+inline constexpr std::size_t NumPrecompiles = 9;
 
+/// The precompiles of go-qrl (vm.PrecompiledContractsZond), by the last byte of their address.
 enum class PrecompileId : uint8_t
 {
     depositroot = 0x01,
     sha256 = 0x02,
+    mldsa87_verify = 0x03,
     identity = 0x04,
     expmod = 0x05,
-    ecadd = 0x06,
-    ecmul = 0x07,
-    ecpairing = 0x08,
+    shake256 = 0x06,
+    xmss_verify = 0x07,
+    sha512 = 0x08,
 };
 
 struct ExecutionResult

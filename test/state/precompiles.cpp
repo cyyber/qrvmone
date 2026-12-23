@@ -26,9 +26,14 @@ struct PrecompileAnalysis
     size_t max_output_size;
 };
 
+/// The size of a word, of the VM and of the verdict a verification precompile returns.
+constexpr size_t word_size = 64;
+
+/// The number of words the given number of bytes takes. A word is 64 bytes,
+/// as for go-qrl's toWordSize, which prices the input of its precompiles.
 inline constexpr int64_t num_words(size_t size_in_bytes) noexcept
 {
-    return static_cast<int64_t>((size_in_bytes + 31) / 32);
+    return static_cast<int64_t>(size_in_bytes / word_size + (size_in_bytes % word_size != 0));
 }
 
 template <int BaseCost, int WordCost>
@@ -39,7 +44,8 @@ inline constexpr int64_t cost_per_input_word(size_t input_size) noexcept
 
 PrecompileAnalysis depositroot_analyze(bytes_view /*input*/, qrvmc_revision /*rev*/) noexcept
 {
-    return {19992, 32};
+    // params.DepositrootGas. The root is a 64-byte SHA-512 tree hash.
+    return {18000, 64};
 }
 
 PrecompileAnalysis sha256_analyze(bytes_view input, qrvmc_revision /*rev*/) noexcept
@@ -52,22 +58,66 @@ PrecompileAnalysis identity_analyze(bytes_view input, qrvmc_revision /*rev*/) no
     return {cost_per_input_word<15, 3>(input.size()), input.size()};
 }
 
-PrecompileAnalysis ecadd_analyze(bytes_view /*input*/, qrvmc_revision /*rev*/) noexcept
+PrecompileAnalysis mldsa87_verify_analyze(bytes_view /*input*/, qrvmc_revision /*rev*/) noexcept
 {
-    return {150, 64};
+    // params.MLDSA87VerifyGas. The output is a word holding 1, or nothing.
+    return {125000, word_size};
 }
 
-PrecompileAnalysis ecmul_analyze(bytes_view /*input*/, qrvmc_revision /*rev*/) noexcept
+PrecompileAnalysis shake256_analyze(bytes_view input, qrvmc_revision /*rev*/) noexcept
 {
-    return {6000, 64};
+    // SHAKE256 with a fixed 512-bit output.
+    return {cost_per_input_word<240, 48>(input.size()), 64};
 }
 
-PrecompileAnalysis ecpairing_analyze(bytes_view input, qrvmc_revision /*rev*/) noexcept
+PrecompileAnalysis sha512_analyze(bytes_view input, qrvmc_revision /*rev*/) noexcept
 {
-    const auto base_cost = 45000;
-    const auto element_cost = 34000;
-    const auto num_elements = static_cast<int64_t>(input.size() / 192);
-    return {base_cost + num_elements * element_cost, 32};
+    return {cost_per_input_word<60, 12>(input.size()), 64};
+}
+
+/// The gas cost of go-qrl's xmssVerify: every hash of the verification is priced like
+/// a SHA256 precompile call over a three-word input, for the worst case number of
+/// WOTS+ chaining steps, plus the hash of the message.
+/// The input is message length (4 bytes, big-endian) || message || signature ||
+/// extended public key (67 bytes: 3-byte descriptor || root || public seed).
+PrecompileAnalysis xmss_verify_analyze(bytes_view input, qrvmc_revision /*rev*/) noexcept
+{
+    static constexpr size_t message_length_size = 4;
+    static constexpr size_t digest_size = 32;
+    static constexpr size_t extended_pk_size = 3 + 2 * digest_size;
+    static constexpr int64_t min_height = 4;
+    static constexpr int64_t max_height = 30;
+    static constexpr int64_t wots_chains = 67;
+    static constexpr int64_t wots_steps = 15;
+    static constexpr int64_t ltree_nodes = 66;
+    static constexpr int64_t fixed_hashes = wots_chains * wots_steps * 3 + ltree_nodes * 4;
+    static constexpr int64_t hashes_per_level = 4;
+    static constexpr size_t message_hash_key_length = 4 * digest_size;
+    static constexpr int64_t hash_gas = cost_per_input_word<60, 12>(3 * word_size);
+
+    // The tree height is in the key descriptor; the maximum height if it is malformed.
+    auto height = max_height;
+    if (input.size() >= extended_pk_size)
+    {
+        const auto descriptor_height =
+            static_cast<int64_t>(input[input.size() - extended_pk_size + 1] & 0x0f) << 1;
+        if (descriptor_height >= min_height && descriptor_height <= max_height)
+            height = descriptor_height;
+    }
+
+    // The message length is the prefix, capped by the input actually supplied.
+    size_t message_length = 0;
+    if (input.size() >= message_length_size)
+    {
+        const auto declared = (size_t{input[0]} << 24) | (size_t{input[1]} << 16) |
+                              (size_t{input[2]} << 8) | size_t{input[3]};
+        message_length = std::min(declared, input.size() - message_length_size);
+    }
+
+    const auto hashes = fixed_hashes + hashes_per_level * height;
+    return {hash_gas * hashes +
+                cost_per_input_word<60, 12>(message_hash_key_length + message_length),
+        word_size};
 }
 
 PrecompileAnalysis expmod_analyze(bytes_view input, qrvmc_revision /*rev*/) noexcept
@@ -149,7 +199,7 @@ ExecutionResult dummy_execute(const uint8_t*, size_t, uint8_t*, size_t) noexcept
 }
 
 /// The traits of the precompiles indexed by the precompile id.
-/// The ids no precompile is assigned to (0, 3, 9) are left with the null traits.
+/// The id no precompile is assigned to (0) is left with the null traits.
 inline constexpr auto traits = []() noexcept {
     std::array<PrecompileTraits, NumPrecompiles> tbl{};
     const auto at = [&tbl](PrecompileId id) noexcept -> PrecompileTraits& {
@@ -157,11 +207,13 @@ inline constexpr auto traits = []() noexcept {
     };
     at(PrecompileId::depositroot) = {depositroot_analyze, dummy_execute<PrecompileId::depositroot>};
     at(PrecompileId::sha256) = {sha256_analyze, dummy_execute<PrecompileId::sha256>};
+    at(PrecompileId::mldsa87_verify) = {
+        mldsa87_verify_analyze, dummy_execute<PrecompileId::mldsa87_verify>};
     at(PrecompileId::identity) = {identity_analyze, identity_execute};
     at(PrecompileId::expmod) = {expmod_analyze, dummy_execute<PrecompileId::expmod>};
-    at(PrecompileId::ecadd) = {ecadd_analyze, dummy_execute<PrecompileId::ecadd>};
-    at(PrecompileId::ecmul) = {ecmul_analyze, dummy_execute<PrecompileId::ecmul>};
-    at(PrecompileId::ecpairing) = {ecpairing_analyze, dummy_execute<PrecompileId::ecpairing>};
+    at(PrecompileId::shake256) = {shake256_analyze, dummy_execute<PrecompileId::shake256>};
+    at(PrecompileId::xmss_verify) = {xmss_verify_analyze, dummy_execute<PrecompileId::xmss_verify>};
+    at(PrecompileId::sha512) = {sha512_analyze, dummy_execute<PrecompileId::sha512>};
     return tbl;
 }();
 }  // namespace
