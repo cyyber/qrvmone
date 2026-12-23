@@ -202,6 +202,9 @@ and this project adheres to [Semantic Versioning].
   `sha256` and `identity` is priced per 64-byte word, as in go-qrl, not per
   32 bytes. Only `identity` is executed: a call to another precompile is
   charged and then fails, as before.
+  The recorded results in `test/state/precompiles_stub.json` are cut down to
+  the two precompiles that are the same as before, `sha256` and `expmod`:
+  the others were results of the precompiles the addresses used to have.
 - The state test host reports as always warm the addresses go-qrl puts in the
   access list of every transaction, the ones of its precompiles, `0x01` to
   `0x08`. It did so for `0x09` too, where go-qrl has no precompile, which
