@@ -144,7 +144,7 @@ TEST_P(qrvm, create2_salt_cost)
     const auto code = create2().input(0, 0x20);
 
     // 32000 for CREATE2, 3 for each of the four PUSH1 and for the word of memory, and for the
-    // word of init code 2 (EIP-3860) and the 12 of its Keccak-512 hash.
+    // word of init code 2 (EIP-3860) and the 12 of its SHA3-512 hash.
     execute(32029, code);
     EXPECT_EQ(result.status_code, QRVMC_SUCCESS);
     ASSERT_EQ(host.recorded_calls.size(), 1);

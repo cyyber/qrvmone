@@ -22,10 +22,11 @@ differences:
   `qrvmc_address` in QRVMC). `MLOAD` and `MSTORE` move 64-byte words.
 - Storage keys and values are 64 bytes: `SLOAD`, `SSTORE`, `TLOAD` and `TSTORE`
   use all 512 bits of the slot operand. This is go-qrl's 512-bit state format.
-- `KECCAK512` (`0x21`) pushes the Keccak-512 hash of a memory range, which
-  fills the word. `EXTCODEHASH` and `BLOCKHASH` push 64-byte Keccak-512 hashes
-  too, as the Host reports them. `KECCAK256` (`0x20`) still pushes a 32-byte
-  hash in the low half of the word.
+- `SHA3_512` (`0x22`) hashes a memory range with FIPS 202 SHA3-512 and
+  fills the word. It costs 60 gas plus 12 gas per 64-byte word rounded up
+  and any memory expansion. The host provides 64-byte SHA3-512 hashes for
+  `EXTCODEHASH` and `BLOCKHASH`. The legacy `KECCAK512` (`0x21`) and
+  `KECCAK256` (`0x20`) instructions retain their Keccak digests and costs.
 - The opcode space makes room for `PUSH33` to `PUSH64`: `PUSH0` to `PUSH64` are
   `0x5f` to `0x9f`, `DUP1` to `DUP16` start at `0xa0`, `SWAP1` to `SWAP16` at
   `0xb0` and `LOG0` to `LOG4` at `0xc0`. There is no `SELFDESTRUCT`.
@@ -166,7 +167,11 @@ All tools are built with `QRVMONE_TESTING=ON`.
 | `qrvmone-bench` | Benchmarks: `qrvmone-bench test/qrvm-benchmarks/benchmarks`. |
 | `qrvmone-conformance` | Runner for go-qrl's VM conformance corpus; see below. |
 
-State test and t8n fixtures follow go-qrl's 512-bit state format: `Q` followed
+The standalone state test and t8n hosts still target the earlier Keccak-based
+go-qrl fixtures. Their state roots differ from the SHA3-512 execution client.
+Hyperion supplies its own host for the new format.
+
+State test and t8n fixtures follow the earlier go-qrl 512-bit state format: `Q` followed
 by exactly 128 hex characters for addresses, and 64-byte storage keys and
 values. A storage key of an allocation has at most 128 hex characters and is
 padded on the left, as in go-qrl; one of an access list is `0x` and exactly 128

@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning].
   It replaces the top stack item with the number of its leading zero bits,
   for 5 gas. The count is over the 512-bit word, so it is 512 for zero and,
   for a value below 2^256, 256 more than the count of the EIP.
+- Both interpreters now support `SHA3_512` (`0x22`) for FIPS 202 SHA3-512,
+  matching [cyyber/go-qrl@5f1b1ead](https://github.com/cyyber/go-qrl/commit/5f1b1ead).
+  It pushes all 64 bytes of the digest and charges the same gas as
+  `KECCAK512`. Both legacy Keccak instructions keep their existing behavior.
 - The `KECCAK512` (`0x21`) instruction of go-qrl's 512-bit state format, which
   go-qrl has in Zond since
   [cyyber/go-qrl@8d15acf](https://github.com/cyyber/go-qrl/commit/8d15acf).

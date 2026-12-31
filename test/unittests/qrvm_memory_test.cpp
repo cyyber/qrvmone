@@ -125,6 +125,7 @@ struct memory_access_opcode
 memory_access_opcode memory_access_opcodes[] = {
     {OP_KECCAK256, 0, 1},
     {OP_KECCAK512, 0, 1},
+    {OP_SHA3_512, 0, 1},
     {OP_CALLDATACOPY, 0, 2},
     {OP_CODECOPY, 0, 2},
     {OP_MLOAD, 0, -1},

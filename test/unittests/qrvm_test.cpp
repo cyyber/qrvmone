@@ -596,6 +596,82 @@ TEST_P(qrvm, keccak512_out_of_memory_range)
     EXPECT_STATUS(QRVMC_OUT_OF_GAS);
 }
 
+// Match go-qrl's SHA3_512 conformance vectors, including the full 64-byte digest.
+TEST_P(qrvm, sha3_512_empty)
+{
+    execute(100000, bytecode{"600060002260005260406000f3"});
+    EXPECT_GAS_USED(QRVMC_SUCCESS, 81);
+    EXPECT_EQ(hex(output),
+        "a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a6"
+        "15b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26");
+}
+
+TEST_P(qrvm, sha3_512_abc)
+{
+    execute(100000, bytecode{"626162636000526003603d2260005260406000f3"});
+    EXPECT_GAS_USED(QRVMC_SUCCESS, 102);
+    EXPECT_EQ(hex(output),
+        "b751850b1a57168a5693cd924b6b096e08f621827444f70d884f5d0240d2712e"
+        "10e116e9192af3c91a7ec57647e3934057340b4cf408d5a56592f8274eec53f0");
+}
+
+TEST_P(qrvm, sha3_512_crosses_word_boundary)
+{
+    execute(100000, bytecode{"604160002260005260406000f3"});
+    EXPECT_GAS_USED(QRVMC_SUCCESS, 108);
+    EXPECT_EQ(hex(output),
+        "8d45561a1e1b74796d748a346060b0edff3f34002a40702918de5cd4bcc4a208"
+        "32b57c9aa2ff8e5803ac21cfbe59a873f7b1e83f4351801b2db6875fdf69f054");
+}
+
+TEST_P(qrvm, sha3_512_rate_boundary)
+{
+    // Exercise the last padding byte, an exact 72-byte block, and multiple blocks.
+    // Expected digests are from hashlib.sha3_512(bytes(range(size))).
+    uint8_t input[145];
+    std::iota(input, input + sizeof(input), uint8_t{0});
+    const auto code = calldatacopy(0, 0, calldatasize()) + sha3_512_memory(0, calldatasize()) +
+                      mstore(0) + ret(0, 64);
+
+    execute(code, {input, 71});
+    EXPECT_STATUS(QRVMC_SUCCESS);
+    EXPECT_EQ(hex(output),
+        "3ccc850d53a1287af7b4560b2ef0d43eb5d9a80d62a0e9cf1dbc040135921104"
+        "d4395168e90bfc871773ebb34bca1bd67056e1cc7dc7a48ff7c3167d389f117c");
+
+    execute(code, {input, 72});
+    EXPECT_STATUS(QRVMC_SUCCESS);
+    EXPECT_EQ(hex(output),
+        "5d63f2bbe971a983ac6847480106e4e1264ee3a0befd79954914e1d86e795b2e"
+        "18238f12fc5e46cb9cc78efdec610a93647cc04e1c23d8caaa6a58c21dd26c07");
+
+    execute(code, {input, 73});
+    EXPECT_STATUS(QRVMC_SUCCESS);
+    EXPECT_EQ(hex(output),
+        "921d9b7b2b0f3066a1646dbb058c979cb3925dec0f8c269faaa7f9648e73465a"
+        "e55ec527257d5d5e1cfdbf5d6799bea1004b6186f5108c74e3b92fe924166558");
+
+    execute(code, {input, 145});
+    EXPECT_STATUS(QRVMC_SUCCESS);
+    EXPECT_EQ(hex(output),
+        "1abec62dce93a6775cd2ec0098d7264676a21e644c7c1b80580c305cfde31b7d"
+        "5848c63af4d0e7cfeda2e5076a32dbd632665fbb1e7f06651b2ed4d7341ac844");
+}
+
+TEST_P(qrvm, sha3_512_word_cost)
+{
+    // Two PUSH1, the base cost, then 3 for memory and 12 for hashing per VM word.
+    execute(81, sha3_512_memory(0, 64));
+    EXPECT_GAS_USED(QRVMC_SUCCESS, 81);
+    execute(80, sha3_512_memory(0, 64));
+    EXPECT_STATUS(QRVMC_OUT_OF_GAS);
+
+    execute(96, sha3_512_memory(0, 65));
+    EXPECT_GAS_USED(QRVMC_SUCCESS, 96);
+    execute(95, sha3_512_memory(0, 65));
+    EXPECT_STATUS(QRVMC_OUT_OF_GAS);
+}
+
 TEST_P(qrvm, revert)
 {
     bytecode s;

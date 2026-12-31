@@ -25,6 +25,7 @@ add_library(qrvmone
     instructions_traits.hpp
     instructions_xmacro.hpp
     opcodes_helpers.h
+    sha3.hpp
     tracing.cpp
     tracing.hpp
     vm.cpp

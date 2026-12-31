@@ -7,6 +7,7 @@
 #include "execution_state.hpp"
 #include "instructions_traits.hpp"
 #include "instructions_xmacro.hpp"
+#include "sha3.hpp"
 #include <ethash/keccak.hpp>
 
 namespace qrvmone
@@ -433,11 +434,12 @@ inline Result keccak256(StackTop stack, int64_t gas_left, ExecutionState& state)
     return {QRVMC_SUCCESS, gas_left};
 }
 
-/// KECCAK512: replaces the offset and the size of a memory range with its Keccak-512 hash,
-/// which fills the 512-bit word. As in go-qrl it costs 12 gas for each 64-byte word hashed,
-/// twice what KECCAK256 does: the rate of Keccak-512 is 72 bytes, the one of Keccak-256 136.
-inline Result keccak512(StackTop stack, int64_t gas_left, ExecutionState& state) noexcept
+/// KECCAK512 and SHA3_512 both cost 12 gas per 64-byte word in addition to the
+/// base fee and memory expansion. Each digest fills the entire stack word.
+template <Opcode Op>
+inline Result hash512(StackTop stack, int64_t gas_left, ExecutionState& state) noexcept
 {
+    static_assert(Op == OP_KECCAK512 || Op == OP_SHA3_512);
     const auto& index = stack.pop();
     auto& size = stack.top();
 
@@ -451,10 +453,15 @@ inline Result keccak512(StackTop stack, int64_t gas_left, ExecutionState& state)
     if ((gas_left -= cost) < 0)
         return {QRVMC_OUT_OF_GAS, gas_left};
 
-    auto data = s != 0 ? &state.memory[i] : nullptr;
-    size = intx::be::load<uint512>(ethash::keccak512(data, s));
+    const auto* data = s != 0 ? &state.memory[i] : nullptr;
+    if constexpr (Op == OP_SHA3_512)
+        size = intx::be::load<uint512>(qrvmone::sha3_512(data, s));
+    else
+        size = intx::be::load<uint512>(ethash::keccak512(data, s));
     return {QRVMC_SUCCESS, gas_left};
 }
+inline constexpr auto keccak512 = hash512<OP_KECCAK512>;
+inline constexpr auto sha3_512 = hash512<OP_SHA3_512>;
 
 
 inline void address(StackTop stack, ExecutionState& state) noexcept

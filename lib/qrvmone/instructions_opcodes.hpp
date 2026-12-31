@@ -44,6 +44,7 @@ enum Opcode : uint8_t
 
     OP_KECCAK256 = 0x20,
     OP_KECCAK512 = 0x21,
+    OP_SHA3_512 = 0x22,
 
     OP_ADDRESS = 0x30,
     OP_BALANCE = 0x31,

@@ -68,7 +68,7 @@
                                                             \
     ON_OPCODE_IDENTIFIER(OP_KECCAK256, keccak256)           \
     ON_OPCODE_IDENTIFIER(OP_KECCAK512, keccak512)           \
-    ON_OPCODE_UNDEFINED(0x22)                               \
+    ON_OPCODE_IDENTIFIER(OP_SHA3_512, sha3_512)             \
     ON_OPCODE_UNDEFINED(0x23)                               \
     ON_OPCODE_UNDEFINED(0x24)                               \
     ON_OPCODE_UNDEFINED(0x25)                               \

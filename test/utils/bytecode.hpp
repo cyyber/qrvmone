@@ -265,6 +265,11 @@ inline bytecode keccak512(bytecode index, bytecode size)
     return size + index + OP_KECCAK512;
 }
 
+inline bytecode sha3_512_memory(bytecode index, bytecode size)
+{
+    return size + index + OP_SHA3_512;
+}
+
 inline bytecode calldataload(bytecode index)
 {
     return index + OP_CALLDATALOAD;
